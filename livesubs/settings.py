@@ -18,7 +18,7 @@ class Settings:
     target_lang: str = "eng_Latn"
     audio_source: str = "loopback"     # loopback | microphone
     device_id: str = ""                # empty = system default
-    asr_model: str = "small"
+    asr_model: str = "auto"
     compute_device: str = "auto"       # auto | cpu | cuda
     show_original: bool = False
     show_partials: bool = True

@@ -32,12 +32,30 @@ class ModelSpec:
 
 ASR_MODELS: dict[str, ModelSpec] = {
     "tiny": ModelSpec("tiny", "Systran/faster-whisper-tiny", "Tiny (fastest, lowest accuracy)", 75, "asr"),
-    "base": ModelSpec("base", "Systran/faster-whisper-base", "Base (fast)", 145, "asr"),
-    "small": ModelSpec("small", "Systran/faster-whisper-small", "Small (recommended for laptops)", 485, "asr"),
+    "base": ModelSpec("base", "Systran/faster-whisper-base", "Base (fast, good without a graphics card)", 145, "asr"),
+    "small": ModelSpec("small", "Systran/faster-whisper-small", "Small (more accurate, needs a fast PC or GPU)", 485, "asr"),
     "medium": ModelSpec("medium", "Systran/faster-whisper-medium", "Medium (more accurate, slower)", 1530, "asr"),
     "large-v3-turbo": ModelSpec("large-v3-turbo", "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
                                 "Large v3 Turbo (best, needs a strong PC or GPU)", 1620, "asr"),
 }
+
+AUTO_ASR_LABEL = "Automatic (Base on CPU, Small with an NVIDIA GPU)"
+
+
+def resolve_asr_model(name: str, device: str = "auto") -> str:
+    """Turn "auto" into a concrete model: Small needs a GPU to keep up live, Base runs fine on a CPU."""
+    if name != "auto":
+        return name
+    if device != "cpu":
+        try:
+            import ctranslate2
+
+            if ctranslate2.get_cuda_device_count() > 0:
+                return "small"
+        except Exception:
+            pass
+    return "base"
+
 
 MT_MODELS: dict[str, ModelSpec] = {
     "nllb-600m": ModelSpec("nllb-600m", "JustFrederik/nllb-200-distilled-600M-ct2-int8",

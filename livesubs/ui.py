@@ -16,7 +16,7 @@ from . import __version__
 from . import languages as L
 from .audio import list_devices
 from .engine import Engine, config_from_settings
-from .models import ASR_MODELS, data_dir
+from .models import ASR_MODELS, AUTO_ASR_LABEL, data_dir
 from .pipeline import Caption
 from .settings import Settings
 from .subtitles import to_srt
@@ -280,10 +280,10 @@ class App(tk.Tk):
 
         r += 1
         ttk.Label(root, text="Speech model").grid(row=r, column=0, sticky="w", **pad)
-        self._asr_keys = list(ASR_MODELS)
+        self._asr_keys = ["auto"] + list(ASR_MODELS)
         self.asr_box = ttk.Combobox(root, state="readonly", width=34,
-                                    values=[ASR_MODELS[k].label for k in self._asr_keys])
-        self.asr_box.current(self._asr_keys.index(self.s.asr_model) if self.s.asr_model in self._asr_keys else 2)
+                                    values=[AUTO_ASR_LABEL] + [ASR_MODELS[k].label for k in ASR_MODELS])
+        self.asr_box.current(self._asr_keys.index(self.s.asr_model) if self.s.asr_model in self._asr_keys else 0)
         self.asr_box.grid(row=r, column=1, columnspan=2, sticky="we", **pad)
 
         r += 1
@@ -531,7 +531,7 @@ class App(tk.Tk):
         st = self.smoketest
         assert st is not None
         self.s.target_lang = L.resolve_target(st.get("target", "fra_Latn"))
-        self.s.asr_model = st.get("model", "small")
+        self.s.asr_model = st.get("model", "auto")
         self.s.show_original = True
         self.overlay.apply_style()
         self.start_live(file_path=st["file"], speed=1.0)

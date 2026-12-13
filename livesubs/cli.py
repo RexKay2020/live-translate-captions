@@ -111,7 +111,7 @@ def cmd_listen(args, out: _Out) -> int:
     tgt = L.resolve_target(args.target)
     eng.load_models(args.model, args.device, need_mt=True)
     cfg = PipelineConfig(source_lang=L.resolve_source(args.source), target_lang=tgt, show_partials=False)
-    eng.start(cfg, args.capture_kind)
+    src = eng.start(cfg, args.capture_kind, device_id=args.audio_device)
     if args.ready_file:
         open(args.ready_file, "w").close()
     out.write({"event": "listening", "kind": args.capture_kind, "seconds": args.listen})
@@ -119,6 +119,7 @@ def cmd_listen(args, out: _Out) -> int:
     eng.stop(flush=True)
     lat = sorted(c.latency for c in caps)
     out.write({"event": "summary", "captions": len(caps),
+               "audio_seconds": round(src.seconds_in, 1), "audio_peak": round(src.peak, 4),
                "latency_median_s": round(lat[len(lat) // 2], 3) if lat else None})
     return 0 if caps else 2
 
@@ -145,7 +146,7 @@ def cmd_capture_test(args, out: _Out) -> int:
     devs = list_devices()
     out.write({"event": "devices", "devices": [d.__dict__ for d in devs]})
     chunks = []
-    src = SoundcardSource(kind=args.capture_kind)
+    src = SoundcardSource(kind=args.capture_kind, device_id=args.audio_device)
     errs = []
     src.start(chunks.append, on_error=errs.append)
     time.sleep(args.capture_test)
@@ -174,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--with-original", action="store_true", help="put the original line under each subtitle")
     p.add_argument("--target", default="en", help="caption language (code like fr, or name like French)")
     p.add_argument("--source", default="auto", help="spoken language (default auto-detect)")
-    p.add_argument("--model", default="small", help="tiny | base | small | medium | large-v3-turbo")
+    p.add_argument("--model", default="auto", help="auto | tiny | base | small | medium | large-v3-turbo")
     p.add_argument("--device", default="auto", help="auto | cpu | cuda")
     p.add_argument("--speed", type=float, default=1.0, help="file playback speed (1 = real time, 0 = max)")
     p.add_argument("--partials", action="store_true", help="also print in-progress captions")
@@ -187,6 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--listen", type=float, metavar="SECONDS",
                    help="caption live system audio for SECONDS without the window (prints JSON lines)")
     p.add_argument("--ready-file", help="(testing) touch this file once listening has started")
+    p.add_argument("--audio-device", default=None, help="speaker/microphone id from --list-devices")
     p.add_argument("--capture-kind", default="loopback", choices=["loopback", "microphone"])
     p.add_argument("--capture-save", help="save captured audio to this .wav")
     p.add_argument("--gui-smoketest", metavar="MEDIA", help="(testing) run the GUI on a file, then exit")
@@ -214,9 +216,9 @@ def main(argv: list[str] | None = None) -> int:
             out.write({"devices": [d.__dict__ for d in list_devices()]})
             return 0
         if args.download_models:
-            from .models import ASR_MODELS, MT_MODELS, ensure_model
+            from .models import ASR_MODELS, MT_MODELS, ensure_model, resolve_asr_model
 
-            for spec in (ASR_MODELS[args.model], MT_MODELS["nllb-600m"]):
+            for spec in (ASR_MODELS[resolve_asr_model(args.model, args.device)], MT_MODELS["nllb-600m"]):
                 out.write({"event": "model", "path": ensure_model(spec, lambda m: None)})
             return 0
         if args.capture_test:

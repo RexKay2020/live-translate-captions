@@ -22,4 +22,4 @@ def test_cli_parser():
     from livesubs.cli import build_parser
 
     a = build_parser().parse_args(["--file", "x.mp4", "--target", "fr"])
-    assert a.file == "x.mp4" and a.target == "fr" and a.model == "small"
+    assert a.file == "x.mp4" and a.target == "fr" and a.model == "auto"

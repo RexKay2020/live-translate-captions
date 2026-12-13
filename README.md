@@ -24,7 +24,7 @@ There is also a portable zip: unzip it anywhere and run `LiveTranslateCaptions.e
 3. **Captions in:** the language you want to read.
 4. Press **Start live captions**, then play your video.
 
-The first start downloads the models once (about 1.1 GB with the recommended *Small* speech model), then they load in a few seconds.
+The first start downloads the models once (about 0.8 GB on a PC without an NVIDIA graphics card, about 1.1 GB with one), then they load in a few seconds.
 
 The caption bar:
 - Drag it anywhere; drag the small corner ◢ to resize.
@@ -39,13 +39,13 @@ This is more accurate than live mode because it can read the whole film at once.
 | Speech model | Download | Good for |
 |---|---|---|
 | Tiny | 75 MB | very old laptops; rough captions |
-| Base | 145 MB | older laptops |
-| **Small** | 485 MB | **most laptops (default)** |
+| **Base** | 145 MB | **laptops without a graphics card (chosen automatically)** |
+| **Small** | 485 MB | **PCs with an NVIDIA graphics card (chosen automatically), or fast desktops** |
 | Medium | 1.5 GB | fast PCs; clearer captions |
 | Large v3 Turbo | 1.6 GB | NVIDIA graphics card |
 
 The translation model (NLLB-200, 630 MB) is shared by all of them.
-Captions usually appear about 1 to 2 seconds after someone stops talking on a normal laptop with *Small*.
+In our Windows tests on a 4-core cloud PC with no graphics card, captions appeared about 2.5 to 4 seconds after each sentence with *Base*. *Small* was more accurate but fell behind live speech on that PC (8 to 12 seconds), so pick it only on a faster machine or with a graphics card. For a film you can also use *Make subtitle file…*, which has no delay at all.
 Loud music, overlapping voices and strong accents lower accuracy, as with any automatic captions.
 
 ## Command line

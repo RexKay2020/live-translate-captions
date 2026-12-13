@@ -7,7 +7,7 @@ import threading
 from typing import Callable
 
 from .audio import AudioSource, make_source
-from .models import ASR_MODELS, MT_MODELS, ensure_model
+from .models import ASR_MODELS, MT_MODELS, ensure_model, resolve_asr_model
 from .pipeline import Caption, Pipeline, PipelineConfig
 from .segmenter import SegmenterConfig
 
@@ -29,10 +29,11 @@ class Engine:
         self._lock = threading.Lock()
 
     # ---------------------------------------------------------------- models
-    def load_models(self, asr_model: str = "small", device: str = "auto", need_mt: bool = True):
+    def load_models(self, asr_model: str = "auto", device: str = "auto", need_mt: bool = True):
         from .asr import WhisperASR
         from .translate import NLLBTranslator
 
+        asr_model = resolve_asr_model(asr_model, device)
         with self._lock:
             key = (asr_model, device)
             if self._asr_key != key:

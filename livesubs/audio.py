@@ -149,6 +149,14 @@ class AudioSource:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.error: str | None = None
+        self.seconds_in = 0.0   # audio delivered so far (16 kHz seconds)
+        self.peak = 0.0         # loudest sample seen
+
+    def _deliver(self, callback: ChunkCallback, chunk: np.ndarray):
+        if len(chunk):
+            self.seconds_in += len(chunk) / 16000
+            self.peak = max(self.peak, float(np.max(np.abs(chunk))))
+        callback(chunk)
 
     def start(self, callback: ChunkCallback, on_error: Callable[[str], None] | None = None):
         self._stop.clear()
@@ -213,13 +221,17 @@ class SoundcardSource(AudioSource):
         dev = self._open()
         log.info("Recording from %s (%s)", getattr(dev, "name", dev), self.kind)
         rs = Resampler(self.capture_rate)
+        next_log = 10.0
         with dev.recorder(samplerate=self.capture_rate, channels=2 if self.kind == "loopback" else 1,
                           blocksize=self.block) as rec:
             while not self._stop.is_set():
                 data = rec.record(numframes=self.block)
                 if data is None or len(data) == 0:
                     continue
-                callback(rs.process(data))
+                self._deliver(callback, rs.process(data))
+                if self.seconds_in >= next_log:
+                    log.info("Captured %.0f s of audio so far, loudest %.3f", self.seconds_in, self.peak)
+                    next_log += 10.0
 
 
 def decode_file(path: str) -> np.ndarray:
