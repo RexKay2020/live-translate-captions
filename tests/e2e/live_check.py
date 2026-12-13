@@ -74,20 +74,42 @@ def main() -> int:
         print(f"loopback of {name}: {res}", flush=True)
         if res.get("rms", 0) > 0.002 and (best is None or res["rms"] > best[2]):
             best = (sid, name, res["rms"])
+    kind, rec_id = "loopback", None
     if best is None:
-        print("No speaker loopback carried sound on this machine.", flush=True)
-        return 5
+        # Some virtual sound cards give silent loopback; try the cable's recording side instead.
+        print("No speaker loopback carried sound here; trying the microphone side of the sound card.", flush=True)
+        mics = [(str(m.id), m.name) for m in sc.all_microphones(include_loopback=False)]
+        for j, (mid, mname) in enumerate(mics):
+            for i, (sid, name) in enumerate(speakers):
+                out = os.path.join(a.results, f"capture_mic{j}_{i}.json")
+                p = subprocess.Popen([a.exe, "--capture-test", "10", "--capture-kind", "microphone",
+                                      "--audio-device", mid, "--out", out])
+                time.sleep(3)
+                try:
+                    play(sid, audio[: rate * 6], rate)
+                except Exception as e:
+                    print(f"could not play to {name}: {e}", flush=True)
+                p.wait(timeout=60)
+                res = last_json(out)
+                print(f"microphone {mname} while playing to {name}: {res}", flush=True)
+                if res.get("rms", 0) > 0.002 and (best is None or res["rms"] > best[2]):
+                    best = (sid, name, res["rms"])
+                    kind, rec_id = "microphone", mid
+        if best is None:
+            print("No recording route carried sound on this machine.", flush=True)
+            return 5
 
     # Step 2: live captions from that speaker.
     sid, name, _ = best
-    print(f"Live test on: {name}", flush=True)
+    print(f"Live test: playing to {name}, recording with {kind}", flush=True)
     jsonl = os.path.join(a.results, f"live_{a.src}_to_{a.target}.jsonl")
     ready = os.path.join(a.results, "live_ready.flag")
     with open(os.path.join(a.results, f"live_{a.src}_to_{a.target}.meta.json"), "w", encoding="utf-8") as f:
         json.dump({"src": a.src, "tgt": {"en": "eng_Latn", "fr": "fra_Latn"}.get(a.target, a.target),
-                   "device": name}, f)
+                   "device": name, "capture": kind}, f)
     secs = len(audio) / rate + 25
-    p = subprocess.Popen([a.exe, "--listen", str(int(secs)), "--target", a.target, "--audio-device", sid,
+    p = subprocess.Popen([a.exe, "--listen", str(int(secs)), "--target", a.target, "--audio-device", rec_id or sid,
+                          "--capture-kind", kind,
                           "--ready-file", ready, "--out", jsonl])
     t0 = time.time()
     while not os.path.exists(ready) and p.poll() is None and time.time() - t0 < 300:
