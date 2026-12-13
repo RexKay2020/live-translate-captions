@@ -211,6 +211,27 @@ class CaptionOverlay(tk.Toplevel):
             if need <= avail or len(lines) <= 1:
                 break
             lines = lines[1:]
+        # A single long caption still doesn't fit: make the bar taller (bottom edge stays put),
+        # up to 40% of the screen.
+        if need > avail:
+            h = self.winfo_height()
+            new_h = min(int(self.winfo_screenheight() * 0.4), h + need - avail + 8)
+            if new_h > h:
+                y = max(0, self.winfo_y() - (new_h - h))
+                self.geometry(f"{self.winfo_width()}x{new_h}+{self.winfo_x()}+{y}")
+                self.update_idletasks()
+                avail = max(40, self.body.winfo_height())
+        # Still too tall with the original words shown: shorten the original from the front,
+        # so the translation always stays fully visible.
+        if show_orig and need > avail:
+            words = origs[-1].split()
+            while need > avail and len(words) > 3:
+                words = words[2:]
+                self.orig.configure(text="… " + " ".join(words))
+                self.update_idletasks()
+                need = self.text.winfo_reqheight() + self.orig.winfo_reqheight()
+            if need > avail:
+                self.orig.pack_forget()
 
 
 # --------------------------------------------------------------------------- control window
