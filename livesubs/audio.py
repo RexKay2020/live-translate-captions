@@ -114,6 +114,21 @@ def list_devices() -> list[DeviceInfo]:
     return out
 
 
+def preload_soundcard():
+    """Import soundcard early, on the main thread, before anything else touches COM.
+
+    On Windows soundcard initialises COM when it is first imported and treats
+    "already initialised" as an error, so it must be imported before we call
+    CoInitializeEx ourselves on any thread.
+    """
+    try:
+        _sc()
+        return True
+    except Exception as e:  # pragma: no cover - depends on host audio stack
+        log.warning("Audio backend unavailable: %s", e)
+        return False
+
+
 def _com_init():
     """WASAPI needs COM initialised on every thread that records (Windows only)."""
     if sys.platform == "win32":
@@ -193,6 +208,7 @@ class SoundcardSource(AudioSource):
         return sc.default_microphone()
 
     def _run(self, callback: ChunkCallback):
+        _sc()          # import first (see preload_soundcard), then join COM on this thread
         _com_init()
         dev = self._open()
         log.info("Recording from %s (%s)", getattr(dev, "name", dev), self.kind)

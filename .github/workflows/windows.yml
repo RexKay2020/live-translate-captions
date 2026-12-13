@@ -8,6 +8,8 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     timeout-minutes: 150
     env:
       PYTHONUTF8: "1"
@@ -32,10 +34,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ltcdata\models
-          key: models-small-nllb600m-v1
+          key: models-small-base-nllb600m-v1
 
       - name: Download speech + translation models
-        run: python -m livesubs --download-models --model small
+        run: |
+          python -m livesubs --download-models --model small
+          python -m livesubs --download-models --model base
 
       - name: Cache test clips
         uses: actions/cache@v4
@@ -58,7 +62,7 @@ jobs:
           dist\LiveTranslateCaptions\ltc-cli.exe --list-devices
 
       - name: End-to-end with the packaged app (real time, 4 languages, 5 language pairs)
-        run: python tests/e2e/run_e2e.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results --runs "es:en,es:fr,ja:en,fr:ja,de:sw"
+        run: python tests/e2e/run_e2e.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results --runs "es:en,es:fr,ja:en,fr:ja,de:sw,es:en@base,ja:en@base"
 
       - name: Set up a virtual sound card
         id: audio
@@ -91,7 +95,12 @@ jobs:
           exit $p.ExitCode
 
       - name: Score results
-        run: python tests/e2e/evaluate.py --results results --clips clips --report results\REPORT.md
+        shell: pwsh
+        run: |
+          python tests/e2e/evaluate.py --results results --clips clips --report results\REPORT.md
+          $code = $LASTEXITCODE
+          Get-Content -Encoding utf8 results\REPORT.md
+          exit $code
 
       - name: Build installer (Inno Setup)
         shell: pwsh
@@ -132,3 +141,15 @@ jobs:
           path: |
             results
             ltcdata\app.log
+
+      - name: Publish build to a private release (installer, zip, report, screenshot)
+        if: success() && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "build-${{ github.run_number }}"
+          $files = @((Get-ChildItem dist\LiveTranslateCaptions-Setup-*.exe).FullName, 'dist\LiveTranslateCaptions-portable.zip', 'results\REPORT.md')
+          if (Test-Path results\gui_screenshot.png) { $files += 'results\gui_screenshot.png' }
+          if (Test-Path ltcdata\app.log) { Copy-Item ltcdata\app.log results\app.log; $files += 'results\app.log' }
+          gh release create $tag @files --title "Windows build ${{ github.run_number }}" --notes "Automatic test build from commit ${{ github.sha }}." --prerelease --target ${{ github.sha }}

@@ -73,8 +73,8 @@ class EnergyVAD:
 class SegmenterConfig:
     threshold: float = 0.5          # speech probability to start speech
     neg_threshold: float = 0.35     # below this counts as silence
-    min_silence: float = 0.5        # pause (s) that ends an utterance
-    max_segment: float = 8.0        # force a cut after this many seconds of speech
+    min_silence: float = 0.45       # pause (s) that ends an utterance
+    max_segment: float = 6.0        # force a cut after this many seconds of speech
     min_speech: float = 0.25        # ignore blips shorter than this
     pre_roll: float = 0.3           # audio kept from before speech starts
     partial_every: float = 1.2      # seconds of new speech between partial updates (0 = off)

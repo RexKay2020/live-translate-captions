@@ -100,7 +100,10 @@ def main():
                      f"{'yes' if lang_ok else 'NO'} | {lats[len(lats) // 2]:.2f}s / {lats[-1]:.2f}s |")
         detail.append(f"\n### {name}  ({'PASS' if run_ok else 'FAIL'})\n")
         for c_ in caps:
-            detail.append(f"- [{c_['start']:.1f}s] {c_['source']}\n  → {c_['text']}  ({c_['latency_s']:.2f}s)")
+            timing = f"{c_['latency_s']:.2f}s"
+            if "asr_s" in c_:
+                timing += f" = speech {c_['asr_s']:.2f}s + translation {c_['mt_s']:.2f}s + wait"
+            detail.append(f"- [{c_['start']:.1f}s] {c_['source']}\n  → {c_['text']}  ({timing})")
         if summ:
             detail.append(f"\nsummary: {json.dumps(summ, ensure_ascii=False)}")
     report = "\n".join(lines + detail)

@@ -199,6 +199,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     _setup_logging(args.verbose)
+    if sys.platform == "win32" and not (args.file or args.make_srt or args.list_languages):
+        from .audio import preload_soundcard
+
+        preload_soundcard()
     out = _Out(None if args.gui_smoketest else args.out)
     try:
         if args.list_languages:

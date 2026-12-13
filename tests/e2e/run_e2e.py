@@ -24,11 +24,13 @@ def main():
     base = [a.exe] if a.exe else [sys.executable, "-m", "livesubs"]
     failures = 0
     for run in a.runs.split(","):
-        src, tgt = run.split(":")
-        name = f"{src}_to_{tgt}"
+        pair, _, model = run.partition("@")
+        model = model or a.model
+        src, tgt = pair.split(":")
+        name = f"{src}_to_{tgt}" + (f"_{model}" if model != a.model else "")
         out = os.path.join(a.results, name + ".jsonl")
         cmd = base + ["--file", os.path.join(a.clips, f"scene_{src}.wav"), "--target", tgt,
-                      "--model", a.model, "--speed", a.speed, "--out", out]
+                      "--model", model, "--speed", a.speed, "--out", out]
         print(">>", " ".join(cmd), flush=True)
         t0 = time.time()
         p = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8",
@@ -38,7 +40,7 @@ def main():
             failures += 1
             print(p.stderr[-3000:])
         with open(os.path.join(a.results, name + ".meta.json"), "w") as f:
-            json.dump({"src": src, "tgt": NLLB.get(tgt, tgt), "exit": p.returncode,
+            json.dump({"src": src, "tgt": NLLB.get(tgt, tgt), "model": model, "exit": p.returncode,
                        "wall_s": round(time.time() - t0, 1)}, f)
     sys.exit(1 if failures else 0)
 
