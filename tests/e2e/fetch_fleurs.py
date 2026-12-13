@@ -13,7 +13,11 @@ import tarfile
 import urllib.request
 import wave
 
+import sys
+
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 BASE = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{cfg}/{path}"
 LANGS = {"es": "es_419", "fr": "fr_fr", "ja": "ja_jp", "de": "de_de", "ar": "ar_eg", "hi": "hi_in"}
@@ -29,6 +33,22 @@ def read_tsv(cfg):
     return rows
 
 
+def decode_wav(data):
+    """FLEURS clips are 32-bit float WAV files, which the wave module can't read."""
+    import tempfile
+
+    from livesubs.audio import decode_file
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+        f.write(data)
+        path = f.name
+    try:
+        audio = decode_file(path)
+    finally:
+        os.remove(path)
+    return (np.clip(audio, -1, 1) * 32767).astype("<i2")
+
+
 def first_clips(cfg, refs, n):
     got = []
     with urllib.request.urlopen(BASE.format(cfg=cfg, path="audio/dev.tar.gz"), timeout=300) as r:
@@ -39,9 +59,7 @@ def first_clips(cfg, refs, n):
                 if not m.isfile() or name not in refs or refs[name] in seen_text:
                     continue
                 data = tar.extractfile(m).read()
-                with wave.open(io.BytesIO(data)) as w:
-                    assert w.getframerate() == 16000
-                    pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+                pcm = decode_wav(data)
                 got.append((name, refs[name], pcm))
                 seen_text.add(refs[name])
                 if len(got) >= n:
