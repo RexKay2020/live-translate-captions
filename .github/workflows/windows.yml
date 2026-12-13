@@ -61,8 +61,8 @@ jobs:
           dist\LiveTranslateCaptions\ltc-cli.exe --version
           dist\LiveTranslateCaptions\ltc-cli.exe --list-devices
 
-      - name: End-to-end with the packaged app (real time, 4 languages, 5 language pairs)
-        run: python tests/e2e/run_e2e.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results --runs "es:en,es:fr,ja:en,fr:ja,de:sw,es:en@base,ja:en@base"
+      - name: End-to-end with the packaged app (real time, 4 languages, 5 language pairs, default model plus Small)
+        run: python tests/e2e/run_e2e.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results --runs "es:en,es:fr,ja:en,fr:ja,de:sw,es:en@small,ja:en@small"
 
       - name: Set up a virtual sound card
         id: audio
