@@ -140,6 +140,22 @@ def _com_init():
             pass
 
 
+_AUDIO_ERRORS = {
+    "0x80070005": "Windows is blocking the microphone. Open Settings > Privacy & security > Microphone "
+                  "and turn on 'Let desktop apps access your microphone'.",
+    "0x8889000a": "another app is using this sound device on its own. Close that app or pick another device.",
+    "0x88890004": "the sound device was unplugged or switched off. Pick another device and press Start again.",
+}
+
+
+def friendly_audio_error(e: Exception) -> str:
+    text = str(e)
+    for code, msg in _AUDIO_ERRORS.items():
+        if code in text.lower():
+            return f"{msg} ({code})"
+    return text
+
+
 class AudioSource:
     """Base class: start(callback) / stop()."""
 
@@ -169,7 +185,7 @@ class AudioSource:
                 log.exception("Audio source failed")
                 self.error = str(e)
                 if on_error:
-                    on_error(f"Audio capture stopped: {e}")
+                    on_error(f"Audio capture stopped: {friendly_audio_error(e)}")
 
         self._thread = threading.Thread(target=runner, name=f"audio-{self.name}", daemon=True)
         self._thread.start()

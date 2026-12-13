@@ -26,3 +26,11 @@ def test_resampler_removes_content_above_8khz():
     x = np.sin(2 * np.pi * 12000 * t).astype(np.float32)  # would alias to 4 kHz without filtering
     out = Resampler(rate).process(x)
     assert np.sqrt(np.mean(out[200:] ** 2)) < 0.05
+
+
+def test_friendly_audio_error_names_the_fix():
+    from livesubs.audio import friendly_audio_error
+
+    msg = friendly_audio_error(RuntimeError("Error 0x80070005"))
+    assert "Microphone" in msg and "0x80070005" in msg
+    assert friendly_audio_error(RuntimeError("boom")) == "boom"

@@ -48,6 +48,22 @@ The translation model (NLLB-200, 630 MB) is shared by all of them.
 In our Windows tests on a 4-core cloud PC with no graphics card, captions appeared about 2.5 to 4 seconds after each sentence with *Base*. *Small* was more accurate but fell behind live speech on that PC (8 to 12 seconds), so pick it only on a faster machine or with a graphics card. For a film you can also use *Make subtitle file…*, which has no delay at all.
 Loud music, overlapping voices and strong accents lower accuracy, as with any automatic captions.
 
+## If something goes wrong
+
+- **No captions while a film plays:** check that "Listen to" is *System audio* and "Device" is the
+  speakers or headphones you are actually hearing the film on.
+- **Microphone mode says Windows is blocking it:** open Settings > Privacy & security > Microphone
+  and turn on "Let desktop apps access your microphone".
+- **Captions lag behind:** pick *Base* or *Tiny* under Speech model, or turn off "Show words while
+  the sentence is still being spoken".
+- **Windows says "Windows protected your PC" when installing:** the app isn't code-signed yet.
+  Click *More info*, then *Run anyway*.
+- A log file is kept at `%LOCALAPPDATA%\LiveTranslateCaptions\app.log`.
+
+## Mac and Android
+
+See [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Command line
 
 `ltc-cli.exe` (installed next to the app) runs the same engine without the window:

@@ -69,6 +69,17 @@ jobs:
         continue-on-error: true
         uses: LABSN/sound-ci-helpers@v1
 
+      - name: Allow desktop apps to use the (virtual) microphone on the test PC
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($root in 'HKCU:', 'HKLM:') {
+            $k = "$root\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            New-Item -Path "$k\NonPackaged" -Force | Out-Null
+            Set-ItemProperty -Path $k -Name Value -Value Allow
+            Set-ItemProperty -Path "$k\NonPackaged" -Name Value -Value Allow
+          }
+
       - name: Live system-audio test (play Spanish through a speaker, caption it live in English)
         id: live
         continue-on-error: true
