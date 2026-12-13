@@ -533,6 +533,11 @@ class App(tk.Tk):
         self.s.target_lang = L.resolve_target(st.get("target", "fra_Latn"))
         self.s.asr_model = st.get("model", "auto")
         self.s.show_original = True
+        # show the settings this check really uses in the window, so the screenshot is honest
+        self.tgt_box.current(self._index(self._tgt_choices, self.s.target_lang))
+        if self.s.asr_model in self._asr_keys:
+            self.asr_box.current(self._asr_keys.index(self.s.asr_model))
+        self.v_orig.set(True)
         self.overlay.apply_style()
         self.start_live(file_path=st["file"], speed=1.0)
         deadline = time.time() + float(st.get("seconds", 60))

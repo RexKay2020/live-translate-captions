@@ -69,39 +69,10 @@ jobs:
         continue-on-error: true
         uses: LABSN/sound-ci-helpers@v1
 
-      - name: Sound capture check (record each speaker while a clip plays)
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $devs = (dist\LiveTranslateCaptions\ltc-cli.exe --list-devices | ConvertFrom-Json).devices | Where-Object { $_.kind -eq 'loopback' }
-          $procs = @(); $i = 0
-          foreach ($d in $devs) {
-            $i++
-            $procs += Start-Process -FilePath dist\LiveTranslateCaptions\ltc-cli.exe -ArgumentList '--capture-test','20','--audio-device',"""$($d.id)""",'--capture-save',"results\capture_$i.wav",'--out',"results\capture_$i.json" -PassThru -NoNewWindow
-          }
-          Start-Sleep 4
-          $player = Start-Job { param($f) (New-Object Media.SoundPlayer $f).PlaySync() } -ArgumentList (Resolve-Path 'clips\scene_es.wav').Path
-          $procs | ForEach-Object { $_.WaitForExit() }
-          Stop-Job $player -ErrorAction SilentlyContinue
-          $i = 0
-          foreach ($d in $devs) { $i++; Write-Host "== $($d.name)"; Get-Content "results\capture_$i.json" | Select-Object -Last 1 }
-          Get-CimInstance Win32_SoundDevice | Select-Object Name, Status | Format-Table
-
-      - name: Live system-audio test (play Spanish through the speakers, caption in English)
+      - name: Live system-audio test (play Spanish through a speaker, caption it live in English)
         id: live
         continue-on-error: true
-        shell: pwsh
-        run: |
-          dist\LiveTranslateCaptions\ltc-cli.exe --list-devices
-          '{"src": "es", "tgt": "eng_Latn"}' | Out-File -Encoding utf8 results\live_es_to_en.meta.json
-          $p = Start-Process -FilePath dist\LiveTranslateCaptions\ltc-cli.exe -ArgumentList '--listen','80','--target','en','--ready-file','ready.flag','--out','results\live_es_to_en.jsonl' -PassThru -NoNewWindow
-          $t = 0
-          while (-not (Test-Path ready.flag) -and -not $p.HasExited -and $t -lt 300) { Start-Sleep 1; $t++ }
-          Start-Sleep 3
-          (New-Object Media.SoundPlayer (Resolve-Path 'clips\scene_es.wav')).PlaySync()
-          $p.WaitForExit()
-          Get-Content results\live_es_to_en.jsonl
-          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+        run: python tests/e2e/live_check.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clip clips\scene_es.wav --results results --src es --target en
 
       - name: GUI test (caption bar on screen, screenshot)
         id: gui

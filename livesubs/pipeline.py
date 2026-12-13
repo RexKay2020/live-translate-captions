@@ -102,6 +102,8 @@ class Pipeline:
 
     # ---------------------------------------------------------------- worker side
     _busy = False
+    _partial_cost = 0.0      # seconds the last partial update took
+    _last_partial_end = 0.0  # clock() when it finished
 
     def _wallclock_for(self, stream_t: float) -> float:
         for st, wc in reversed(self._audio_clock):
@@ -144,7 +146,10 @@ class Pipeline:
                 todo = finals[:]
                 if partials and self.cfg.show_partials:
                     last_p = partials[-1]
-                    if not any(f.seg_id >= last_p.seg_id for f in finals) and self._q.qsize() < 3:
+                    # keep partial updates to about half of the worker's time so finals never queue up
+                    rested = self.clock() - self._last_partial_end >= 1.5 * self._partial_cost
+                    if not any(f.seg_id >= last_p.seg_id for f in finals) and self._q.qsize() < 3 \
+                            and not finals and rested:
                         todo.append(last_p)
                 for ev in todo:
                     self._handle(ev, backlog=self._q.qsize())
@@ -191,6 +196,8 @@ class Pipeline:
             text = self.translator.translate(tr.text, src_nllb, tgt)
             source_text = tr.text
         t2 = self.clock()
+        if ev.kind == "partial":
+            self._partial_cost, self._last_partial_end = t2 - t0, t2
         speech_end_wallclock = self._wallclock_for(ev.end)
         cap = Caption(kind=ev.kind, seg_id=ev.seg_id, source_text=source_text, text=text,
                       source_lang=src_lang, target_lang=tgt, start=ev.start, end=ev.end,
