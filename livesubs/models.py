@@ -1,0 +1,151 @@
+"""Where models live and how they get downloaded.
+
+Models are downloaded once from Hugging Face into the user's data folder
+(``%LOCALAPPDATA%\\LiveTranslateCaptions\\models`` on Windows). A ``models``
+folder next to the program is also checked first, so the app can be used fully
+offline by copying the models there.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+log = logging.getLogger(__name__)
+
+APP_DIR_NAME = "LiveTranslateCaptions"
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    key: str
+    repo: str
+    label: str
+    approx_mb: int
+    kind: str  # "asr" or "mt"
+
+
+ASR_MODELS: dict[str, ModelSpec] = {
+    "tiny": ModelSpec("tiny", "Systran/faster-whisper-tiny", "Tiny (fastest, lowest accuracy)", 75, "asr"),
+    "base": ModelSpec("base", "Systran/faster-whisper-base", "Base (fast)", 145, "asr"),
+    "small": ModelSpec("small", "Systran/faster-whisper-small", "Small (recommended for laptops)", 485, "asr"),
+    "medium": ModelSpec("medium", "Systran/faster-whisper-medium", "Medium (more accurate, slower)", 1530, "asr"),
+    "large-v3-turbo": ModelSpec("large-v3-turbo", "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+                                "Large v3 Turbo (best, needs a strong PC or GPU)", 1620, "asr"),
+}
+
+MT_MODELS: dict[str, ModelSpec] = {
+    "nllb-600m": ModelSpec("nllb-600m", "JustFrederik/nllb-200-distilled-600M-ct2-int8",
+                           "NLLB-200 600M (200 languages, offline)", 630, "mt"),
+}
+
+MT_FILES = ["config.json", "model.bin", "sentencepiece.bpe.model", "shared_vocabulary.txt"]
+
+
+def program_dir() -> str:
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def data_dir() -> str:
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
+    elif sys.platform == "darwin":
+        base = os.path.expanduser("~/Library/Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    path = os.environ.get("LTC_DATA_DIR") or os.path.join(base, APP_DIR_NAME)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def models_dirs() -> list[str]:
+    dirs = []
+    if os.environ.get("LTC_MODELS_DIR"):
+        dirs.append(os.environ["LTC_MODELS_DIR"])
+    dirs.append(os.path.join(program_dir(), "models"))
+    dirs.append(os.path.join(data_dir(), "models"))
+    return dirs
+
+
+def _folder_name(spec: ModelSpec) -> str:
+    return spec.repo.replace("/", "--")
+
+
+def _is_complete(path: str) -> bool:
+    return os.path.isfile(os.path.join(path, "model.bin")) and os.path.isfile(os.path.join(path, "config.json"))
+
+
+def find_local(spec: ModelSpec) -> str | None:
+    for d in models_dirs():
+        for name in (_folder_name(spec), spec.key):
+            p = os.path.join(d, name)
+            if _is_complete(p):
+                return p
+    return None
+
+
+def _dir_size(path: str) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+ProgressCb = Callable[[str], None]
+
+
+def ensure_model(spec: ModelSpec, progress: ProgressCb | None = None) -> str:
+    """Return a local folder holding the model, downloading it if needed."""
+    local = find_local(spec)
+    if local:
+        return local
+    from huggingface_hub import snapshot_download
+
+    target = os.path.join(data_dir(), "models", _folder_name(spec))
+    os.makedirs(target, exist_ok=True)
+    patterns = MT_FILES if spec.kind == "mt" else ["config.json", "model.bin", "tokenizer.json",
+                                                   "vocabulary.*", "preprocessor_config.json"]
+    done = threading.Event()
+    expected = spec.approx_mb * 1024 * 1024
+
+    def reporter():
+        while not done.wait(0.5):
+            if progress:
+                got = _dir_size(target) + _dir_size(os.path.join(target, ".cache"))
+                pct = min(99, int(100 * got / max(expected, 1)))
+                progress(f"Downloading {spec.label.split(' (')[0]} model… {pct}% "
+                         f"(about {spec.approx_mb} MB, first time only)")
+
+    t = threading.Thread(target=reporter, daemon=True)
+    t.start()
+    last_err = None
+    try:
+        for attempt in range(3):
+            try:
+                snapshot_download(spec.repo, local_dir=target, allow_patterns=patterns)
+                break
+            except Exception as e:  # network hiccup: retry
+                last_err = e
+                log.warning("Download attempt %d failed: %s", attempt + 1, e)
+                time.sleep(2 * (attempt + 1))
+        else:
+            raise RuntimeError(f"Could not download {spec.repo}: {last_err}. "
+                               "Check your internet connection and try again.")
+    finally:
+        done.set()
+    if not _is_complete(target):
+        raise RuntimeError(f"Model download incomplete: {target}")
+    if progress:
+        progress(f"{spec.label.split(' (')[0]} model ready")
+    return target

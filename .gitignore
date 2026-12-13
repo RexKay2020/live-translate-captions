@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+build/
+dist/
+clips/
+results/
+ltcdata/
+packaging/icon.ico
+.pytest_cache/

@@ -1,0 +1,135 @@
+import time
+
+import numpy as np
+
+from livesubs.asr import LanguageLock, Transcript, looks_like_hallucination
+from livesubs.pipeline import Pipeline, PipelineConfig
+from livesubs.segmenter import EnergyVAD, SegmenterConfig
+
+SR = 16000
+
+
+def tone(sec, f=300):
+    return (0.3 * np.sin(2 * np.pi * f * np.arange(int(sec * SR)) / SR)).astype(np.float32)
+
+
+def sil(sec):
+    return np.zeros(int(sec * SR), np.float32) + 1e-5
+
+
+class FakeASR:
+    def __init__(self, texts, lang="es"):
+        self.texts = list(texts)
+        self.lang = lang
+        self.calls = []
+
+    def transcribe(self, audio, language=None, task="transcribe", prompt=None):
+        self.calls.append((len(audio), language, task))
+        text = self.texts.pop(0) if self.texts else "hola"
+        return Transcript(text=text, language=self.lang, language_prob=0.95, task=task)
+
+
+class FakeMT:
+    def __init__(self):
+        self.calls = []
+
+    def translate(self, text, src, tgt):
+        self.calls.append((text, src, tgt))
+        return f"[{tgt}] {text}"
+
+
+def run_pipeline(asr, mt, cfg, audio):
+    caps = []
+    p = Pipeline(asr, mt, cfg, caps.append, vad=EnergyVAD())
+    p.start()
+    for i in range(0, len(audio), 1600):
+        p.push_audio(audio[i:i + 1600])
+    p.stop(flush=True)
+    return caps
+
+
+def test_captions_are_translated_into_the_target():
+    asr, mt = FakeASR(["hola amigo", "buenas noches"]), FakeMT()
+    cfg = PipelineConfig(target_lang="fra_Latn", show_partials=False, segmenter=SegmenterConfig(partial_every=0))
+    caps = run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(1.5), sil(1), tone(1.5), sil(1)]))
+    finals = [c for c in caps if c.kind == "final"]
+    assert [c.text for c in finals] == ["[fra_Latn] hola amigo", "[fra_Latn] buenas noches"]
+    assert finals[0].source_lang == "es"
+    assert mt.calls[0][1:] == ("spa_Latn", "fra_Latn")
+    assert all(c.latency >= 0 for c in finals)
+
+
+def test_language_gets_locked_after_confident_detections():
+    asr, mt = FakeASR(["uno", "dos", "tres"]), FakeMT()
+    cfg = PipelineConfig(target_lang="eng_Latn", show_partials=False, segmenter=SegmenterConfig(partial_every=0))
+    run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5)] + [tone(1), sil(1)] * 3))
+    assert asr.calls[0][1] is None
+    assert asr.calls[-1][1] == "es"
+
+
+def test_fixed_source_language_is_passed_to_whisper():
+    asr, mt = FakeASR(["bonjour"], lang="fr"), FakeMT()
+    cfg = PipelineConfig(source_lang="fr", target_lang="deu_Latn", show_partials=False,
+                         segmenter=SegmenterConfig(partial_every=0))
+    run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(1), sil(1)]))
+    assert asr.calls[0][1] == "fr"
+    assert mt.calls[0][1:] == ("fra_Latn", "deu_Latn")
+
+
+def test_whisper_direct_english_skips_translator():
+    asr, mt = FakeASR(["hello"]), FakeMT()
+    cfg = PipelineConfig(target_lang="eng_Latn", whisper_direct_english=True, show_partials=False,
+                         segmenter=SegmenterConfig(partial_every=0))
+    caps = run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(1), sil(1)]))
+    assert asr.calls[0][2] == "translate"
+    assert not mt.calls
+    assert [c.text for c in caps if c.kind == "final"] == ["hello"]
+
+
+def test_same_language_is_not_translated_by_real_translator_logic():
+    from livesubs.translate import IdentityTranslator
+
+    assert IdentityTranslator().translate("x", "eng_Latn", "eng_Latn") == "x"
+
+
+def test_hallucinations_are_dropped():
+    asr, mt = FakeASR(["Thanks for watching!", "Subtitles by the Amara.org community"]), FakeMT()
+    cfg = PipelineConfig(target_lang="fra_Latn", show_partials=False, segmenter=SegmenterConfig(partial_every=0))
+    caps = run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(1), sil(1), tone(1), sil(1)]))
+    assert not [c for c in caps if c.text]
+    assert not mt.calls
+
+
+def test_partials_are_shown_during_long_speech():
+    asr, mt = FakeASR(["a", "a b", "a b c", "a b c d", "a b c d e"]), FakeMT()
+    cfg = PipelineConfig(target_lang="fra_Latn", show_partials=True, segmenter=SegmenterConfig(partial_every=1.0))
+    caps = []
+    p = Pipeline(asr, mt, cfg, caps.append, vad=EnergyVAD())
+    p.start()
+    audio = np.concatenate([sil(0.5), tone(4), sil(1)])
+    for i in range(0, len(audio), 1600):
+        p.push_audio(audio[i:i + 1600])
+        time.sleep(0.002)
+    p.stop(flush=True)
+    kinds = [c.kind for c in caps]
+    assert "partial" in kinds and kinds[-1] == "final"
+
+
+def test_hallucination_detector():
+    assert looks_like_hallucination(Transcript("", "en", 1))
+    assert looks_like_hallucination(Transcript("♪ ♪", "en", 1))
+    assert looks_like_hallucination(Transcript("la la la la la la la", "es", 1))
+    assert not looks_like_hallucination(Transcript("Thank you.", "en", 1))
+    assert not looks_like_hallucination(Transcript("¿Dónde está la estación?", "es", 1))
+
+
+def test_language_lock_switches_after_sustained_change():
+    lock = LanguageLock()
+    lock.observe("es", 0.9)
+    lock.observe("es", 0.9)
+    assert lock.locked == "es"
+    lock.observe("en", 0.95)
+    assert lock.locked == "es"
+    lock.observe("en", 0.95)
+    lock.observe("en", 0.95)
+    assert lock.locked == "en"

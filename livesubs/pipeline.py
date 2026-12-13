@@ -1,0 +1,203 @@
+"""The live pipeline: audio -> speech segments -> Whisper -> NLLB -> caption events."""
+
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+import numpy as np
+
+from . import languages as L
+from .asr import LanguageLock, Transcript, looks_like_hallucination
+from .segmenter import SegmentEvent, Segmenter, SegmenterConfig
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Caption:
+    kind: str               # "partial" | "final" | "status" | "error"
+    seg_id: int = -1
+    source_text: str = ""
+    text: str = ""          # translated text (what the overlay shows)
+    source_lang: str | None = None
+    target_lang: str | None = None
+    start: float = 0.0      # stream time of utterance start (s)
+    end: float = 0.0        # stream time of utterance end (s)
+    latency: float = 0.0    # seconds from end of speech to caption ready
+    asr_time: float = 0.0
+    mt_time: float = 0.0
+    message: str = ""
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class PipelineConfig:
+    source_lang: str = L.AUTO           # whisper code or "auto"
+    target_lang: str = "eng_Latn"       # NLLB code
+    lock_language: bool = True
+    whisper_direct_english: bool = False  # use Whisper's own translate task when target is English
+    show_partials: bool = True
+    segmenter: SegmenterConfig = field(default_factory=SegmenterConfig)
+
+
+CaptionCb = Callable[[Caption], None]
+
+
+class Pipeline:
+    """Consumes audio chunks on a worker thread and emits captions through a callback.
+
+    ``asr`` must provide ``transcribe(audio, language, task, prompt) -> Transcript``.
+    ``translator`` must provide ``translate(text, src_nllb, tgt_nllb) -> str``.
+    """
+
+    def __init__(self, asr, translator, config: PipelineConfig, on_caption: CaptionCb,
+                 vad=None, clock: Callable[[], float] = time.perf_counter):
+        self.asr = asr
+        self.translator = translator
+        self.cfg = config
+        self.on_caption = on_caption
+        self.clock = clock
+        self.segmenter = Segmenter(vad=vad, config=config.segmenter)
+        self.lang_lock = LanguageLock()
+        self._q: queue.Queue = queue.Queue()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._audio_clock: list[tuple[float, float]] = []  # (stream_time_end, wallclock) per chunk
+        self._stream_samples = 0
+        self._prev_text = ""
+        self.stats: list[Caption] = []
+
+    # ---------------------------------------------------------------- input side
+    def push_audio(self, chunk: np.ndarray):
+        """Called from the audio thread."""
+        self._stream_samples += len(chunk)
+        self._q.put((chunk, self._stream_samples / 16000.0, self.clock()))
+
+    def start(self):
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="pipeline", daemon=True)
+        self._thread.start()
+
+    def stop(self, flush: bool = True, timeout: float = 30.0):
+        if flush:
+            self._q.put(None)
+        else:
+            self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=timeout)
+        self._stop.set()
+
+    def wait_idle(self, timeout: float = 60.0) -> bool:
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self._q.empty() and not self._busy:
+                return True
+            time.sleep(0.05)
+        return False
+
+    # ---------------------------------------------------------------- worker side
+    _busy = False
+
+    def _wallclock_for(self, stream_t: float) -> float:
+        for st, wc in reversed(self._audio_clock):
+            if st <= stream_t + 1e-6:
+                return wc
+        return self._audio_clock[0][1] if self._audio_clock else self.clock()
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                item = self._q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            self._busy = True
+            try:
+                if item is None:
+                    for ev in self.segmenter.flush():
+                        self._handle(ev, backlog=0)
+                    break
+                # drain everything queued so we never fall further behind real time
+                chunks = [item]
+                while True:
+                    try:
+                        nxt = self._q.get_nowait()
+                    except queue.Empty:
+                        break
+                    if nxt is None:
+                        self._q.put(None)
+                        break
+                    chunks.append(nxt)
+                events: list[SegmentEvent] = []
+                for chunk, st, wc in chunks:
+                    self._audio_clock.append((st, wc))
+                    events.extend(self.segmenter.feed(chunk))
+                if len(self._audio_clock) > 2000:
+                    self._audio_clock = self._audio_clock[-1000:]
+                # Skip stale partials: only the newest one matters, and none if a final follows.
+                finals = [e for e in events if e.kind == "final"]
+                partials = [e for e in events if e.kind == "partial"]
+                todo = finals[:]
+                if partials and self.cfg.show_partials:
+                    last_p = partials[-1]
+                    if not any(f.seg_id >= last_p.seg_id for f in finals) and self._q.qsize() < 3:
+                        todo.append(last_p)
+                for ev in todo:
+                    self._handle(ev, backlog=self._q.qsize())
+            except Exception as e:
+                log.exception("Pipeline error")
+                self.on_caption(Caption(kind="error", message=str(e)))
+            finally:
+                self._busy = False
+
+    def _src_language(self) -> str | None:
+        if self.cfg.source_lang and self.cfg.source_lang != L.AUTO:
+            return self.cfg.source_lang
+        if self.cfg.lock_language and self.lang_lock.locked:
+            return self.lang_lock.locked
+        return None
+
+    def _handle(self, ev: SegmentEvent, backlog: int):
+        if len(ev.audio) < 16000 * 0.3:
+            return
+        tgt = self.cfg.target_lang
+        lang = self._src_language()
+        use_direct = (self.cfg.whisper_direct_english and tgt == "eng_Latn")
+        t0 = self.clock()
+        tr: Transcript = self.asr.transcribe(ev.audio, language=lang,
+                                             task="translate" if use_direct else "transcribe",
+                                             prompt=self._prev_text[-200:] if ev.kind == "final" else None)
+        t1 = self.clock()
+        if self.cfg.source_lang == L.AUTO and ev.kind == "final":
+            self.lang_lock.observe(tr.language, tr.language_prob)
+        if looks_like_hallucination(tr):
+            if ev.kind == "final":
+                self.on_caption(Caption(kind="final", seg_id=ev.seg_id, start=ev.start, end=ev.end,
+                                        extra={"dropped": True}))
+            return
+        src_lang = lang or tr.language
+        src_nllb = L.whisper_to_nllb(src_lang)
+        if use_direct:
+            text = tr.text
+            source_text = ""
+        elif src_nllb is None:
+            text = tr.text  # language NLLB can't read: show the original
+            source_text = tr.text
+        else:
+            text = self.translator.translate(tr.text, src_nllb, tgt)
+            source_text = tr.text
+        t2 = self.clock()
+        speech_end_wallclock = self._wallclock_for(ev.end)
+        cap = Caption(kind=ev.kind, seg_id=ev.seg_id, source_text=source_text, text=text,
+                      source_lang=src_lang, target_lang=tgt, start=ev.start, end=ev.end,
+                      latency=t2 - speech_end_wallclock, asr_time=t1 - t0, mt_time=t2 - t1,
+                      extra={"backlog": backlog, "lang_prob": tr.language_prob,
+                             "forced": ev.extra.get("forced", False)})
+        if ev.kind == "final":
+            self._prev_text = tr.text
+            self.stats.append(cap)
+        self.on_caption(cap)

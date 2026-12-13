@@ -1,0 +1,8 @@
+faster-whisper>=1.1,<2
+ctranslate2>=4.5,<5
+sentencepiece>=0.2
+numpy>=1.26
+soundcard>=0.4.4
+huggingface_hub>=0.23
+onnxruntime>=1.17
+pillow>=10

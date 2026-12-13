@@ -1,0 +1,134 @@
+name: Windows build and test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      LTC_DATA_DIR: ${{ github.workspace }}\ltcdata
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+
+      - name: Unit tests (on Windows)
+        run: python -m pytest -q tests --ignore=tests/e2e
+
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: ltcdata\models
+          key: models-small-nllb600m-v1
+
+      - name: Download speech + translation models
+        run: python -m livesubs --download-models --model small
+
+      - name: Cache test clips
+        uses: actions/cache@v4
+        with:
+          path: clips
+          key: fleurs-clips-v1
+
+      - name: Fetch real foreign-language speech (FLEURS)
+        run: python tests/e2e/fetch_fleurs.py --out clips --langs es,fr,ja,de
+
+      - name: Build Windows app (PyInstaller)
+        run: |
+          python packaging/make_icon.py packaging/icon.ico
+          pyinstaller --noconfirm --clean --distpath dist --workpath build packaging/ltc.spec
+          dir dist\LiveTranslateCaptions
+
+      - name: Smoke test packaged app
+        run: |
+          dist\LiveTranslateCaptions\ltc-cli.exe --version
+          dist\LiveTranslateCaptions\ltc-cli.exe --list-devices
+
+      - name: End-to-end with the packaged app (real time, 4 languages, 5 language pairs)
+        run: python tests/e2e/run_e2e.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results --runs "es:en,es:fr,ja:en,fr:ja,de:sw"
+
+      - name: Set up a virtual sound card
+        id: audio
+        continue-on-error: true
+        uses: LABSN/sound-ci-helpers@v1
+
+      - name: Live system-audio test (play Spanish through the speakers, caption in English)
+        id: live
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dist\LiveTranslateCaptions\ltc-cli.exe --list-devices
+          '{"src": "es", "tgt": "eng_Latn"}' | Out-File -Encoding utf8 results\live_es_to_en.meta.json
+          $p = Start-Process -FilePath dist\LiveTranslateCaptions\ltc-cli.exe -ArgumentList '--listen','80','--target','en','--ready-file','ready.flag','--out','results\live_es_to_en.jsonl' -PassThru -NoNewWindow
+          $t = 0
+          while (-not (Test-Path ready.flag) -and -not $p.HasExited -and $t -lt 300) { Start-Sleep 1; $t++ }
+          Start-Sleep 3
+          (New-Object Media.SoundPlayer (Resolve-Path 'clips\scene_es.wav')).PlaySync()
+          $p.WaitForExit()
+          Get-Content results\live_es_to_en.jsonl
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+
+      - name: GUI test (caption bar on screen, screenshot)
+        id: gui
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\LiveTranslateCaptions\LiveTranslateCaptions.exe -ArgumentList '--gui-smoketest','clips\scene_fr.wav','--target','en','--screenshot','results\gui_screenshot.png','--out','results\gui_result.json','--seconds','150' -PassThru -Wait
+          Get-Content results\gui_result.json
+          exit $p.ExitCode
+
+      - name: Score results
+        run: python tests/e2e/evaluate.py --results results --clips clips --report results\REPORT.md
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
+          iscc packaging\installer.iss
+          Compress-Archive -Path dist\LiveTranslateCaptions -DestinationPath dist\LiveTranslateCaptions-portable.zip
+
+      - name: Test the installer (silent install, run, uninstall)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\LiveTranslateCaptions-Setup-*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\LiveTranslateCaptions\ltc-cli.exe"
+          & $app --version
+          & $app --file clips\scene_es.wav --target fr --speed 0 --out results\installed_es_to_fr.jsonl | Out-Null
+          Get-Content results\installed_es_to_fr.jsonl | Select-Object -Last 3
+          Start-Process "$env:LOCALAPPDATA\Programs\LiveTranslateCaptions\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist\LiveTranslateCaptions-Setup-*.exe
+
+      - name: Upload portable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: dist\LiveTranslateCaptions-portable.zip
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            results
+            ltcdata\app.log
