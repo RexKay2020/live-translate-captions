@@ -31,6 +31,23 @@ _HALLUCINATIONS = [
 _HALLU_RE = re.compile("|".join(_HALLUCINATIONS), re.IGNORECASE)
 
 
+_REPEAT_RE = re.compile(r"(.{1,30}?)(?:\s*\1){3,}", re.S)
+
+
+def collapse_repeats(text: str) -> str:
+    """Whisper sometimes gets stuck repeating a fragment ("19.19.19.19..."). Keep one copy.
+
+    If the repeats made up most of the text and little real speech is left, return "" so the
+    line is dropped rather than shown as nonsense.
+    """
+    if not text:
+        return text
+    out = _REPEAT_RE.sub(r"\1", text)
+    if len(out) < len(text) * 0.5 and len(out.split()) < 3:
+        return ""
+    return out
+
+
 def looks_like_hallucination(t: Transcript) -> bool:
     text = t.text.strip()
     if not text:
@@ -89,8 +106,11 @@ class WhisperASR:
 
     def transcribe(self, audio: np.ndarray, language: str | None = None, task: str = "transcribe",
                    prompt: str | None = None) -> Transcript:
+        # cap the output length to what this much speech can hold, so a stuck decoder can't run on
+        max_tokens = int(len(audio) / 16000 * 12) + 20
         segments, info = self.model.transcribe(
             audio,
+            max_new_tokens=min(max_tokens, 220),
             language=language,
             task=task,
             beam_size=self.beam_size,
@@ -105,7 +125,7 @@ class WhisperASR:
             compression_ratio_threshold=2.4,
         )
         segs = list(segments)
-        text = " ".join(s.text.strip() for s in segs).strip()
+        text = collapse_repeats(" ".join(s.text.strip() for s in segs).strip())
         nsp = max((s.no_speech_prob for s in segs), default=1.0)
         alp = float(np.mean([s.avg_logprob for s in segs])) if segs else -10.0
         return Transcript(text=text, language=info.language, language_prob=float(info.language_probability),

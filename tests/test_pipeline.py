@@ -133,3 +133,12 @@ def test_language_lock_switches_after_sustained_change():
     lock.observe("en", 0.95)
     lock.observe("en", 0.95)
     assert lock.locked == "en"
+
+
+def test_collapse_repeats():
+    from livesubs.asr import collapse_repeats
+
+    assert collapse_repeats("36.16." + "19." * 80) == ""
+    assert collapse_repeats("Hola, ¿qué tal? Bien.") == "Hola, ¿qué tal? Bien."
+    kept = collapse_repeats("Er sagte nein nein nein nein nein und ging dann nach Hause zurück.")
+    assert kept.count("nein") == 1 and "nach Hause" in kept
