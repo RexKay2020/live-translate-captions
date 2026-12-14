@@ -64,6 +64,27 @@ def player(path, delay=3.0):
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), how
 
 
+def warm_up_player(folder):
+    """The first VLC start on a fresh Mac builds its caches and can take many seconds."""
+    if not os.path.exists(VLC):
+        return
+    import wave
+
+    path = os.path.join(folder, "warmup_silence.wav")
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\0\0" * 16000)
+    t0 = time.time()
+    try:
+        subprocess.run([VLC, "--intf", "dummy", "--play-and-exit", path], timeout=120,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        pass
+    print(f"VLC warm-up took {time.time() - t0:.1f}s", flush=True)
+
+
 def run_app(exe, args, out, seconds_before_play=4.0, clip=None, timeout=900):
     if os.path.exists(out):
         os.remove(out)
@@ -110,10 +131,11 @@ def main() -> int:
            ", ".join(d.get("name", "") for d in devs))
 
     # 1. sound level
-    rc, ev, how = run_app(a.exe, ["--capture-test", "14", "--capture-kind", "loopback"],
+    warm_up_player(a.results)
+    rc, ev, how = run_app(a.exe, ["--capture-test", "24", "--capture-kind", "loopback"],
                           os.path.join(a.results, "mac_capture.jsonl"), clip=clip)
     c = last(ev, "capture")
-    ok = rc == 0 and c.get("rms", 0) > 0.002 and c.get("seconds_captured", 0) > 10
+    ok = rc == 0 and c.get("rms", 0) > 0.002 and c.get("seconds_captured", 0) > 18
     record("record what the Mac plays (ScreenCaptureKit)", ok,
            f"played with {how}; {c.get('seconds_captured')}s captured, sound level {c.get('rms')}, "
            f"own sound left out: {c.get('excludes_self')}, errors: {c.get('errors') or 'none'}")

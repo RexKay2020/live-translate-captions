@@ -28,6 +28,30 @@ There are two downloads of the same app. Pick one:
 
 There is also a portable zip: unzip it anywhere and run `LiveTranslateCaptions.exe`.
 
+## Install on a Mac
+
+Two downloads for each kind of Mac. Pick the one for your Mac's chip (Apple menu > About This Mac: *Chip* says
+"Apple M1/M2/M3/M4…" for **Apple silicon**, *Processor* says "Intel" for **Intel**):
+
+- **Small** (`LiveTranslateCaptions-1.0.4-Mac-AppleSilicon-Small.dmg` or `…-Intel-Small.dmg`): downloads the models once on first start, with a progress bar.
+- **Full** (`LiveTranslateCaptions-1.0.4-Mac-AppleSilicon-Full.dmg` or `…-Intel-Full.dmg`): the models are inside; works offline from the first start.
+
+1. Open the `.dmg` and drag **Live Translate Captions** onto **Applications**.
+2. Open it from Applications. The app is free and not signed by Apple, so the first time macOS says it
+   "could not verify" the app. Click **Done**, open **System Settings > Privacy & Security**, scroll down and click
+   **Open Anyway**, enter your password, then **Open Anyway** again. (macOS 14 and older: Control-click the app, choose **Open**.)
+   You only do this once.
+3. The first time you press **Start**, macOS asks to let the app use **Screen & System Audio Recording**. Turn it on
+   for Live Translate Captions, then quit (Cmd-Q) and reopen the app. The app only uses the sound; nothing leaves your Mac.
+4. Conversation and Microphone mode ask for the microphone once: click **Allow**.
+
+Needs macOS 12 or newer. Hearing the Mac's own sound needs macOS 13 (Ventura) or newer, and leaves the app's own
+voice-over out automatically. On macOS 12, install the free [BlackHole](https://existential.audio/blackhole/) sound
+driver, send the Mac's sound to it, and pick *Microphone > BlackHole 2ch* in the app.
+
+On a Mac the *Voice* option *Mac voice* uses the voices that come with macOS (System Settings > Accessibility >
+Spoken Content > System voice > Manage Voices to add more). Logs are in `~/Library/Application Support/LiveTranslateCaptions/app.log`.
+
 ## Use it
 
 1. **Listen to:** keep *System audio (what you hear)* to caption what's playing. Pick *Microphone* to caption people in the room.
@@ -92,7 +116,7 @@ Loud music, overlapping voices and strong accents lower accuracy, as with any au
   Click *More info*, then *Run anyway*.
 - A log file is kept at `%LOCALAPPDATA%\LiveTranslateCaptions\app.log`.
 
-## Mac and Android
+## Android
 
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 

@@ -217,6 +217,13 @@ class AudioSource:
         raise NotImplementedError
 
 
+def _native_id(device_id):
+    """CoreAudio names devices by number; the lists we show carry it as text."""
+    if IS_MAC and isinstance(device_id, str) and device_id.isdigit():
+        return int(device_id)
+    return device_id
+
+
 class SoundcardSource(AudioSource):
     """Loopback ("what you hear") or microphone capture through the soundcard library.
 
@@ -236,14 +243,15 @@ class SoundcardSource(AudioSource):
 
     def _open(self):
         sc = _sc()
+        dev_id = _native_id(self.device_id)
         if self.kind == "loopback":
-            if self.device_id:
-                spk = sc.get_speaker(self.device_id)
+            if dev_id:
+                spk = sc.get_speaker(dev_id)
             else:
                 spk = sc.default_speaker()
             return sc.get_microphone(id=str(spk.id), include_loopback=True)
-        if self.device_id:
-            return sc.get_microphone(self.device_id, include_loopback=False)
+        if dev_id:
+            return sc.get_microphone(dev_id, include_loopback=False)
         return sc.default_microphone()
 
     def _run(self, callback: ChunkCallback):
@@ -294,11 +302,11 @@ class OthersLoopbackSource(SoundcardSource):
         self.excludes_self = False
 
     def _run(self, callback: ChunkCallback):
-        from . import procloop
-
         if IS_MAC:
             super()._run(callback)   # the Mac capture always leaves our own sound out
             return
+        from . import procloop
+
         if procloop.supported() and not self.device_id:
             _com_init()
             try:
