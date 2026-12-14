@@ -264,8 +264,10 @@ class SoundcardSource(AudioSource):
         log.info("Recording from %s (%s)", getattr(dev, "name", dev), self.kind)
         rs = Resampler(self.capture_rate)
         next_log = 10.0
+        # CoreAudio takes at most 512 frames per hardware buffer; we still read self.block at a time
+        hw_block = min(self.block, 512) if IS_MAC else self.block
         with dev.recorder(samplerate=self.capture_rate, channels=2 if self.kind == "loopback" else 1,
-                          blocksize=self.block) as rec:
+                          blocksize=hw_block) as rec:
             while not self._stop.is_set():
                 data = rec.record(numframes=self.block)
                 if data is None or len(data) == 0:

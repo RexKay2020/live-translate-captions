@@ -87,6 +87,7 @@ jobs:
           SwitchAudioSource -s "BlackHole 2ch" -t system || true
           echo "output now: $(SwitchAudioSource -c -t output)"
           ls /Applications | grep -i vlc || true
+          xattr -dr com.apple.quarantine /Applications/VLC.app || true
 
       - name: Build the Mac app (PyInstaller)
         run: |

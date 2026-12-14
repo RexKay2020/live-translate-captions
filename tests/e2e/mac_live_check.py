@@ -77,11 +77,15 @@ def warm_up_player(folder):
         w.setframerate(16000)
         w.writeframes(b"\0\0" * 16000)
     t0 = time.time()
+    # same window as the real test: a first start can stop at a one-time question, so give up
+    # after a minute; later starts then play straight away
+    p = subprocess.Popen([VLC, "--intf", "macosx", "--play-and-exit", path],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        subprocess.run([VLC, "--intf", "dummy", "--play-and-exit", path], timeout=120,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        p.wait(timeout=60)
     except subprocess.TimeoutExpired:
-        pass
+        p.terminate()
+        print("VLC warm-up did not finish by itself", flush=True)
     print(f"VLC warm-up took {time.time() - t0:.1f}s", flush=True)
 
 
