@@ -62,9 +62,31 @@ def test_captions_are_translated_into_the_target():
 def test_language_gets_locked_after_confident_detections():
     asr, mt = FakeASR(["uno", "dos", "tres"]), FakeMT()
     cfg = PipelineConfig(target_lang="eng_Latn", show_partials=False, segmenter=SegmenterConfig(partial_every=0))
-    run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5)] + [tone(1), sil(1)] * 3))
+    run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5)] + [tone(2), sil(1)] * 3))
     assert asr.calls[0][1] is None
     assert asr.calls[-1][1] == "es"
+
+
+def test_short_line_uses_last_confident_language():
+    asr, mt = FakeASR(["una frase larga", "und so"]), FakeMT()
+    cfg = PipelineConfig(target_lang="fra_Latn", show_partials=False, segmenter=SegmenterConfig(partial_every=0))
+    run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(2), sil(1), tone(0.8), sil(1)]))
+    assert asr.calls[0][1] is None
+    assert asr.calls[1][1] == "es"  # short line isn't re-detected
+
+
+def test_short_lines_do_not_vote():
+    lock = LanguageLock()
+    lock.observe("de", 0.95, seconds=0.7)
+    assert lock.last is None and lock.locked is None
+
+
+def test_english_target_uses_whisper_translate_by_default():
+    asr, mt = FakeASR(["hola amigo"]), FakeMT()
+    cfg = PipelineConfig(target_lang="eng_Latn", show_partials=False, segmenter=SegmenterConfig(partial_every=0))
+    caps = run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(2), sil(1)]))
+    assert asr.calls[0][2] == "translate" and not mt.calls
+    assert [c.text for c in caps if c.kind == "final"] == ["hola amigo"]
 
 
 def test_fixed_source_language_is_passed_to_whisper():

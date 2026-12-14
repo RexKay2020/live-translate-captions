@@ -20,17 +20,22 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 BASE = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{cfg}/{path}"
-LANGS = {"es": "es_419", "fr": "fr_fr", "ja": "ja_jp", "de": "de_de", "ar": "ar_eg", "hi": "hi_in"}
+LANGS = {"en": "en_us", "es": "es_419", "fr": "fr_fr", "ja": "ja_jp", "de": "de_de", "ar": "ar_eg", "hi": "hi_in"}
+
+
+ids = {}  # file name -> FLEURS sentence id (the same sentence in every language)
 
 
 def read_tsv(cfg):
     with urllib.request.urlopen(BASE.format(cfg=cfg, path="dev.tsv"), timeout=120) as r:
         text = r.read().decode("utf-8")
-    rows = {}
+    rows, by_id = {}, {}
     for row in csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE):
         if len(row) >= 3:
             rows[row[1]] = row[2]
-    return rows
+            by_id.setdefault(row[0], row[2])
+            ids[row[1]] = row[0]
+    return rows, by_id
 
 
 def decode_wav(data):
@@ -75,13 +80,14 @@ def main():
     ap.add_argument("--gap", type=float, default=1.5)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    _, english = read_tsv("en_us")
     for lang in a.langs.split(","):
         wav_path = os.path.join(a.out, f"scene_{lang}.wav")
         if os.path.exists(wav_path):
             print("exists", wav_path)
             continue
         cfg = LANGS[lang]
-        refs = read_tsv(cfg)
+        refs, _ = read_tsv(cfg)
         clips = first_clips(cfg, refs, a.per_lang)
         gap = np.zeros(int(a.gap * 16000), dtype="<i2")
         parts = [gap]
@@ -95,7 +101,8 @@ def main():
             w.writeframes(audio.tobytes())
         with open(os.path.join(a.out, f"scene_{lang}.json"), "w", encoding="utf-8") as f:
             json.dump({"lang": lang, "seconds": len(audio) / 16000,
-                       "sentences": [t for _, t, _ in clips], "files": [n for n, _, _ in clips]},
+                       "sentences": [t for _, t, _ in clips], "files": [n for n, _, _ in clips],
+                       "english": [english.get(ids.get(n), "") for n, _, _ in clips]},
                       f, ensure_ascii=False, indent=1)
         print(f"{wav_path}: {len(audio) / 16000:.1f}s, {len(clips)} sentences")
 

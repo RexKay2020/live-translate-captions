@@ -23,7 +23,7 @@ class Settings:
     show_original: bool = False
     show_partials: bool = True
     lock_language: bool = True
-    whisper_direct_english: bool = False
+    whisper_direct_english: bool = True   # English captions: Whisper translates (faster)
     font_size: int = 26
     font_family: str = "Segoe UI"
     text_color: str = "#FFFFFF"
@@ -34,6 +34,15 @@ class Settings:
     overlay_y: int = -1
     overlay_w: int = 1000
     overlay_h: int = 150
+    speak_captions: bool = False          # read the captions aloud (voice-over)
+    voice_engine: str = "auto"            # auto | offline | windows
+    speech_rate: float = 1.0
+    speech_device: str = ""               # speaker for the voice; empty = default
+    pair_a: str = "eng_Latn"              # conversation: person A's language
+    pair_b: str = "fra_Latn"              # conversation: person B's language
+    speak_from: str = "auto"              # Speak text tab
+    doc_target: str = "eng_Latn"          # Documents tab
+    settings_version: int = 2
 
     @staticmethod
     def path() -> str:
@@ -45,7 +54,14 @@ class Settings:
             with open(cls.path(), encoding="utf-8") as f:
                 raw = json.load(f)
             known = {f.name for f in fields(cls)}
-            return cls(**{k: v for k, v in raw.items() if k in known})
+            s = cls(**{k: v for k, v in raw.items() if k in known})
+            if raw.get("settings_version", 1) < 2:
+                # 1.0.2 made the fastest choices automatic: reset the speed options once.
+                d = cls()
+                s.asr_model, s.compute_device = d.asr_model, d.compute_device
+                s.whisper_direct_english, s.show_partials = d.whisper_direct_english, d.show_partials
+                s.settings_version = d.settings_version
+            return s
         except FileNotFoundError:
             return cls()
         except Exception as e:

@@ -250,6 +250,34 @@ class SoundcardSource(AudioSource):
                     next_log += 10.0
 
 
+class OthersLoopbackSource(SoundcardSource):
+    """System audio from every app except this one (so a voice-over isn't heard back).
+
+    Falls back to ordinary loopback on Windows versions without process
+    loopback; ``excludes_self`` then says False and the caller must mute the
+    capture while the app is speaking.
+    """
+
+    def __init__(self, device_id: str | None = None):
+        super().__init__(kind="loopback", device_id=device_id)
+        self.name = "loopback-others"
+        self.excludes_self = False
+
+    def _run(self, callback: ChunkCallback):
+        from . import procloop
+
+        if procloop.supported() and not self.device_id:
+            _com_init()
+            try:
+                self.excludes_self = True
+                procloop.run_capture(self._stop, lambda c: self._deliver(callback, c), Resampler)
+                return
+            except Exception as e:
+                self.excludes_self = False
+                log.warning("Process loopback unavailable (%s); using normal loopback", e)
+        super()._run(callback)
+
+
 def decode_file(path: str) -> np.ndarray:
     """Decode any media file (mp3, mp4, mkv, wav...) to 16 kHz mono float32."""
     import av
@@ -304,6 +332,8 @@ class FileSource(AudioSource):
 
 def make_source(kind: str, device_id: str | None = None, path: str | None = None,
                 speed: float = 1.0) -> AudioSource:
+    if kind == "loopback-others":
+        return OthersLoopbackSource(device_id=device_id)
     if kind == "file":
         if not path:
             raise ValueError("file source needs a path")

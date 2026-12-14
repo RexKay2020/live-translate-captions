@@ -104,6 +104,13 @@ class WhisperASR:
         lang, prob, _ = self.model.detect_language(audio)
         return lang, float(prob)
 
+    def pick_language(self, audio: np.ndarray, candidates: list[str]) -> tuple[str, float]:
+        """The likeliest of ``candidates`` (Whisper codes) for this speech."""
+        _, _, probs = self.model.detect_language(audio)
+        p = dict(probs)
+        best = max(candidates, key=lambda c: p.get(c, 0.0))
+        return best, float(p.get(best, 0.0))
+
     def transcribe(self, audio: np.ndarray, language: str | None = None, task: str = "transcribe",
                    prompt: str | None = None) -> Transcript:
         # cap the output length to what this much speech can hold, so a stuck decoder can't run on
@@ -140,6 +147,8 @@ class LanguageLock:
     agree, the language is locked; a run of confident disagreements unlocks it.
     """
 
+    SHORT = 1.5  # seconds; shorter lines borrow the last confident language
+
     def __init__(self, needed: int = 2, min_prob: float = 0.6, unlock_after: int = 3):
         self.needed = needed
         self.min_prob = min_prob
@@ -148,12 +157,15 @@ class LanguageLock:
 
     def reset(self):
         self.locked: str | None = None
+        self.last: str | None = None  # last confident detection on a full-length line
         self._votes: Counter = Counter()
         self._disagree = 0
 
-    def observe(self, lang: str | None, prob: float):
-        if not lang or prob < self.min_prob:
+    def observe(self, lang: str | None, prob: float, seconds: float = 99.0):
+        # Very short lines ("und so.") are often misdetected, so they don't vote.
+        if not lang or prob < self.min_prob or seconds < self.SHORT:
             return
+        self.last = lang
         if self.locked:
             if lang != self.locked and prob > 0.85:
                 self._disagree += 1

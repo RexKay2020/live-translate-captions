@@ -40,8 +40,9 @@ class PipelineConfig:
     source_lang: str = L.AUTO           # whisper code or "auto"
     target_lang: str = "eng_Latn"       # NLLB code
     lock_language: bool = True
-    whisper_direct_english: bool = False  # use Whisper's own translate task when target is English
+    whisper_direct_english: bool = True  # use Whisper's own translate task when target is English
     show_partials: bool = True
+    pair: tuple[str, str] | None = None  # conversation: two NLLB codes, each side translated to the other
     segmenter: SegmenterConfig = field(default_factory=SegmenterConfig)
 
 
@@ -71,10 +72,13 @@ class Pipeline:
         self._stream_samples = 0
         self._prev_text = ""
         self.stats: list[Caption] = []
+        self.mute: Callable[[], bool] | None = None  # while true, incoming audio is replaced by silence
 
     # ---------------------------------------------------------------- input side
     def push_audio(self, chunk: np.ndarray):
         """Called from the audio thread."""
+        if self.mute is not None and self.mute():
+            chunk = np.zeros(len(chunk), np.float32)  # our own voice is playing: don't listen to it
         self._stream_samples += len(chunk)
         self._q.put((chunk, self._stream_samples / 16000.0, self.clock()))
 
@@ -159,26 +163,47 @@ class Pipeline:
             finally:
                 self._busy = False
 
-    def _src_language(self) -> str | None:
+    def _src_language(self, seconds: float = 99.0) -> str | None:
         if self.cfg.source_lang and self.cfg.source_lang != L.AUTO:
             return self.cfg.source_lang
         if self.cfg.lock_language and self.lang_lock.locked:
             return self.lang_lock.locked
+        if seconds < LanguageLock.SHORT and self.lang_lock.last:
+            return self.lang_lock.last  # too short to detect reliably
         return None
+
+    def _pair_side(self, audio: np.ndarray) -> tuple[str | None, str]:
+        """Conversation mode: which of the two people spoke, and so which language to answer in."""
+        a, b = self.cfg.pair
+        wa, wb = L.nllb_to_whisper(a), L.nllb_to_whisper(b)
+        if self.cfg.source_lang and self.cfg.source_lang != L.AUTO:
+            heard = self.cfg.source_lang
+        elif wa and wb and hasattr(self.asr, "pick_language"):
+            heard, _ = self.asr.pick_language(audio, [wa, wb])
+        else:
+            heard = wa or wb  # only one side can be recognised (e.g. Twi): assume that side
+        if heard and heard == wb and wa != wb:
+            return heard, a
+        return heard, b
 
     def _handle(self, ev: SegmentEvent, backlog: int):
         if len(ev.audio) < 16000 * 0.3:
             return
         tgt = self.cfg.target_lang
-        lang = self._src_language()
+        seconds = len(ev.audio) / 16000
+        lang = self._src_language(seconds)
+        if self.cfg.pair:
+            if ev.kind != "final":
+                return
+            lang, tgt = self._pair_side(ev.audio)
         use_direct = (self.cfg.whisper_direct_english and tgt == "eng_Latn")
         t0 = self.clock()
         tr: Transcript = self.asr.transcribe(ev.audio, language=lang,
                                              task="translate" if use_direct else "transcribe",
                                              prompt=self._prev_text[-200:] if ev.kind == "final" else None)
         t1 = self.clock()
-        if self.cfg.source_lang == L.AUTO and ev.kind == "final":
-            self.lang_lock.observe(tr.language, tr.language_prob)
+        if self.cfg.source_lang == L.AUTO and ev.kind == "final" and not self.cfg.pair:
+            self.lang_lock.observe(tr.language, tr.language_prob, seconds if lang is None else 0.0)
         if looks_like_hallucination(tr):
             if ev.kind == "final":
                 self.on_caption(Caption(kind="final", seg_id=ev.seg_id, start=ev.start, end=ev.end,

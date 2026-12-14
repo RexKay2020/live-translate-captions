@@ -1,0 +1,66 @@
+Live Translate Captions: credits and licences
+=============================================
+
+Live Translate Captions is free for personal, non-commercial use. It is
+built on the models and libraries below. Some of the models may only be used
+for non-commercial purposes; their terms travel with this app, so the app may
+not be sold or used commercially.
+
+MODELS
+------
+Whisper speech recognition (OpenAI), via faster-whisper (SYSTRAN)
+  Licence: MIT. Models "base", "small" and "tiny" converted to CTranslate2
+  by SYSTRAN (Systran/faster-whisper-*), MIT.
+
+NLLB-200 distilled 600M translation (Meta AI, "No Language Left Behind")
+  Licence: CC-BY-NC 4.0 (attribution, non-commercial).
+  CTranslate2 int8 conversion: JustFrederik/nllb-200-distilled-600M-ct2-int8.
+  Paper: NLLB Team et al., "No Language Left Behind: Scaling Human-Centered
+  Machine Translation", 2022.
+
+MMS text-to-speech voices (Meta AI, "Massively Multilingual Speech")
+  Licence: CC-BY-NC 4.0 (attribution, non-commercial).
+  ONNX conversion: willwade/mms-tts-multilingual-models-onnx.
+  Paper: Pratap et al., "Scaling Speech Technology to 1,000+ Languages", 2023.
+  Voices are downloaded the first time a language is spoken.
+
+Silero VAD voice activity detection (Silero Team)
+  Licence: MIT.
+
+Windows voices
+  Voices installed with Windows are used through the Windows speech API under
+  the Windows licence. They are not included with this app.
+
+LIBRARIES
+---------
+uroman (Ulf Hermjakob, USC Information Sciences Institute)
+  Used to spell non-Latin text for the MMS voices.
+  Acknowledgement required by its licence: "The uroman romanizer was
+  developed by Ulf Hermjakob at the University of Southern California's
+  Information Sciences Institute (USC/ISI)." Licence: see uroman's LICENSE.
+CTranslate2 (OpenNMT) - MIT
+faster-whisper (SYSTRAN) - MIT
+ONNX Runtime (Microsoft) - MIT
+SentencePiece (Google) - Apache-2.0
+NumPy - BSD-3-Clause
+soundcard (Bastian Bechtold) - BSD-3-Clause
+huggingface_hub (Hugging Face) - Apache-2.0
+PyAV - BSD-3-Clause; includes FFmpeg libraries under the LGPL 2.1 or later
+  (source: https://ffmpeg.org)
+langdetect (Nakatani Shuyo, Michal Danilak) - Apache-2.0
+python-docx (Steve Canny) - MIT
+lxml - BSD-3-Clause; includes libxml2 and libxslt (MIT)
+comtypes - MIT
+Pillow - MIT-CMU (HPND)
+Python and Tkinter (Python Software Foundation) - PSF License
+Inno Setup (installer, Jordan Russell) - Inno Setup licence
+
+TEST DATA (not shipped)
+-----------------------
+FLEURS (Google) - CC-BY 4.0, used only in automated tests.
+
+PRIVACY
+-------
+Speech, text and documents are processed on this computer. The app only goes
+online to download a model or voice the first time it is needed, from
+huggingface.co.

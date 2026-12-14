@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import unicodedata
+from collections import Counter
 
 SCRIPT_CHECKS = {
     "jpn_Jpan": re.compile(r"[぀-ヿ一-鿿]"),
@@ -48,6 +49,24 @@ def cer(hyp, ref, cjk=False):
     return edit_distance(h, r) / max(1, len(r))
 
 
+def chrf(hyp, ref, n=6, beta=2.0):
+    """Character n-gram F-score (chrF), 0..1: how close a translation is to a reference one."""
+    h, r = norm(hyp).replace(" ", ""), norm(ref).replace(" ", "")
+    precs, recs = [], []
+    for k in range(1, n + 1):
+        hg = Counter(h[i:i + k] for i in range(len(h) - k + 1))
+        rg = Counter(r[i:i + k] for i in range(len(r) - k + 1))
+        if not hg or not rg:
+            continue
+        m = sum((hg & rg).values())
+        precs.append(m / sum(hg.values()))
+        recs.append(m / sum(rg.values()))
+    if not precs:
+        return 0.0
+    p, rc = sum(precs) / len(precs), sum(recs) / len(recs)
+    return 0.0 if p + rc == 0 else (1 + beta ** 2) * p * rc / (beta ** 2 * p + rc)
+
+
 def load(path):
     rows = []
     with open(path, encoding="utf-8") as f:
@@ -67,8 +86,9 @@ def main():
     ap.add_argument("--optional-prefix", default="live_", help="runs that are reported but do not fail the job")
     a = ap.parse_args()
     ok = True
-    lines = ["| run | heard language | captions | heard-text error (CER) | caption language ok | median / max delay |",
-             "|---|---|---|---|---|---|"]
+    lines = ["| run | heard language | captions | heard-text error (CER) | English match (chrF) | "
+             "caption language ok | median / max delay |",
+             "|---|---|---|---|---|---|---|"]
     detail = []
     for path in sorted(glob.glob(os.path.join(a.results, "*.jsonl"))):
         name = os.path.splitext(os.path.basename(path))[0]
@@ -80,9 +100,10 @@ def main():
         rows = load(path)
         caps = [r for r in rows if r.get("event") == "caption"]
         summ = next((r for r in rows if r.get("event") == "summary"), {})
-        heard = " ".join(c["source"] or c["text"] for c in caps)
+        heard = " ".join(c["source"] for c in caps if c["source"])
+        direct = bool(caps) and not heard  # Whisper translated straight to English: no original text
         cjk = meta["src"] in ("ja", "zh")
-        c = cer(heard, " ".join(ref["sentences"]), cjk) if caps else 1.0
+        c = cer(heard, " ".join(ref["sentences"]), cjk) if heard else (0.0 if direct else 1.0)
         langs = sorted({c_["lang"] for c_ in caps if c_.get("lang")})
         tgt = meta["tgt"]
         text = " ".join(c_["text"] for c_ in caps)
@@ -92,11 +113,16 @@ def main():
             lang_ok = len(WORD_CHECKS[tgt].findall(text)) >= 3 and norm(text) != norm(heard)
         else:
             lang_ok = bool(LATIN.search(text)) and norm(text) != norm(heard)
+        en_ref = " ".join(ref.get("english") or [])
+        score = chrf(text, en_ref) if (en_ref and meta["tgt"] == "eng_Latn" and caps) else None
+        if direct and score is not None and score < 0.3:
+            lang_ok = False  # English captions too far from the reference translation
         lats = sorted(c_["latency_s"] for c_ in caps) or [float("nan")]
         run_ok = bool(caps) and c <= a.max_cer and lang_ok and meta["src"] in langs
         if not name.startswith(a.optional_prefix):
             ok &= run_ok
-        lines.append(f"| {name} | {', '.join(langs) or '-'} (expected {meta['src']}) | {len(caps)} | {c:.2f} | "
+        lines.append(f"| {name} | {', '.join(langs) or '-'} (expected {meta['src']}) | {len(caps)} | {'-' if direct else f'{c:.2f}'} | "
+                     f"{'-' if score is None else f'{score:.2f}'} | "
                      f"{'yes' if lang_ok else 'NO'} | {lats[len(lats) // 2]:.2f}s / {lats[-1]:.2f}s |")
         detail.append(f"\n### {name}  ({'PASS' if run_ok else 'FAIL'})\n")
         for c_ in caps:

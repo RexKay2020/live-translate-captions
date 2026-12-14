@@ -1,7 +1,7 @@
 ; Inno Setup script. Installs for the current user only (no admin rights needed).
 #define AppName "Live Translate Captions"
 #ifndef AppVersion
-  #define AppVersion "1.0.1"
+  #define AppVersion "1.0.2"
 #endif
 
 [Setup]
@@ -17,6 +17,7 @@ OutputBaseFilename=LiveTranslateCaptions-Setup-{#AppVersion}
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\LiveTranslateCaptions.exe
 ; The bundled models are already compact (int8), so fast compression loses little.
+InfoBeforeFile=..\livesubs\LICENSES.txt
 Compression=lzma2/fast
 SolidCompression=no
 LZMANumBlockThreads=4

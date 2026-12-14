@@ -45,10 +45,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: clips
-          key: fleurs-clips-v1
+          key: fleurs-clips-v3
 
       - name: Fetch real foreign-language speech (FLEURS)
-        run: python tests/e2e/fetch_fleurs.py --out clips --langs es,fr,ja,de
+        run: python tests/e2e/fetch_fleurs.py --out clips --langs es,fr,ja,de,en
 
       - name: Build Windows app (PyInstaller)
         run: |
@@ -62,7 +62,12 @@ jobs:
           dist\LiveTranslateCaptions\ltc-cli.exe --list-devices
 
       - name: End-to-end with the packaged app (real time, 4 languages, 5 language pairs, default model plus Small)
-        run: python tests/e2e/run_e2e.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results --runs "es:en,es:fr,ja:en,fr:ja,de:sw,es:en@small,ja:en@small"
+        run: python tests/e2e/run_e2e.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results --runs "es:en,es:en+nllb,ja:en,ja:en+nllb,es:fr,fr:ja,de:sw,es:en@small,ja:en@small+nllb"
+
+      - name: New features with the packaged app (speech, documents, conversation, voice-over track)
+        id: features
+        continue-on-error: true
+        run: python tests/e2e/features_check.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results
 
       - name: Set up a virtual sound card
         id: audio
@@ -85,6 +90,10 @@ jobs:
         continue-on-error: true
         run: python tests/e2e/live_check.py --exe dist\LiveTranslateCaptions\ltc-cli.exe --clip clips\scene_es.wav --results results --src es --target en
 
+      - name: Live voice-over through the sound card (process loopback)
+        continue-on-error: true
+        run: python tests/e2e/features_check.py --live --exe dist\LiveTranslateCaptions\ltc-cli.exe --clips clips --results results
+
       - name: GUI test (caption bar on screen, screenshot)
         id: gui
         continue-on-error: true
@@ -99,7 +108,7 @@ jobs:
         run: |
           $env:LTC_DATA_DIR = "$env:RUNNER_TEMP\fresh-user"
           New-Item -ItemType Directory -Force $env:LTC_DATA_DIR | Out-Null
-          $p = Start-Process -FilePath dist\LiveTranslateCaptions\LiveTranslateCaptions.exe -ArgumentList '--gui-smoketest','clips\scene_es.wav','--target','en','--screenshot','results\first_start_screenshot.png','--out','results\first_start_result.json','--seconds','400' -PassThru -Wait
+          $p = Start-Process -FilePath dist\LiveTranslateCaptions\LiveTranslateCaptions.exe -ArgumentList '--gui-smoketest','clips\scene_es.wav','--target','fr','--screenshot','results\first_start_screenshot.png','--out','results\first_start_result.json','--seconds','400' -PassThru -Wait
           Get-Content "$env:LTC_DATA_DIR\app.log" -Tail 15
           Get-Content results\first_start_result.json
           Get-ChildItem "$env:LTC_DATA_DIR\models"
@@ -110,6 +119,9 @@ jobs:
         run: |
           python tests/e2e/evaluate.py --results results --clips clips --report results\REPORT.md
           $code = $LASTEXITCODE
+          if (Test-Path results\FEATURES.md) { Add-Content -Encoding utf8 results\REPORT.md ("`n" + (Get-Content -Raw -Encoding utf8 results\FEATURES.md)) }
+          if (Test-Path results\FEATURES_LIVE.md) { Add-Content -Encoding utf8 results\REPORT.md ("`nLive checks (these depend on the test PC's virtual sound card):`n`n| Feature | Check | Result |`n|---|---|---|`n" + (Get-Content -Raw -Encoding utf8 results\FEATURES_LIVE.md)) }
+          if ("${{ steps.features.outcome }}" -ne "success") { Write-Host "New-feature checks failed"; $code = 1 }
           Get-Content -Encoding utf8 results\REPORT.md
           exit $code
 
@@ -123,6 +135,7 @@ jobs:
             if ($LASTEXITCODE -ge 8) { exit 1 }
             if (-not (Test-Path "$dst\$m\model.bin")) { Write-Error "missing $m"; exit 1 }
           }
+          Copy-Item livesubs\LICENSES.txt dist\LiveTranslateCaptions\LICENSES.txt
           "{0:N0} MB in the app folder" -f ((Get-ChildItem dist\LiveTranslateCaptions -Recurse | Measure-Object Length -Sum).Sum / 1MB)
           exit 0
 

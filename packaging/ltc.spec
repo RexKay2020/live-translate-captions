@@ -7,11 +7,14 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 root = os.path.abspath(os.path.join(SPECPATH, ".."))
 datas = []
 binaries = []
-for pkg in ("faster_whisper", "soundcard", "onnxruntime"):
+for pkg in ("faster_whisper", "soundcard", "onnxruntime", "langdetect", "docx", "uroman"):
     datas += collect_data_files(pkg)
 for pkg in ("ctranslate2", "onnxruntime", "av", "sentencepiece"):
     binaries += collect_dynamic_libs(pkg)
-hidden = collect_submodules("soundcard") + collect_submodules("livesubs") + ["PIL.ImageGrab"]
+datas += [(os.path.join(root, "livesubs", "LICENSES.txt"), "livesubs")]
+hidden = (collect_submodules("soundcard") + collect_submodules("livesubs") + collect_submodules("uroman")
+          + collect_submodules("langdetect") + collect_submodules("docx")
+          + ["PIL.ImageGrab", "comtypes", "comtypes.client", "comtypes.automation", "lxml.etree"])
 
 a = Analysis(
     [os.path.join(root, "run_app.py")],

@@ -3,7 +3,7 @@
 import os as _os
 import sys as _sys
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 # The windowed .exe has no console, so sys.stdout / sys.stderr are None. Libraries that print
 # progress bars (the model downloader) then crash with "'NoneType' object has no attribute

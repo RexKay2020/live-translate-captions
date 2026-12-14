@@ -249,6 +249,7 @@ class App(tk.Tk):
         self.smoketest = smoketest
         self._busy = False
         self._devices = []
+        self._mode = None   # "live" or "conv" while the engine runs
         self._build()
         self.overlay = CaptionOverlay(self, self.s)
         self.protocol("WM_DELETE_WINDOW", self._quit)
@@ -265,58 +266,48 @@ class App(tk.Tk):
         ttk.Label(root, text=APP_TITLE, font=("Segoe UI", 14, "bold")).grid(row=r, column=0, columnspan=3,
                                                                             sticky="w")
         r += 1
-        ttk.Label(root, text="Listens to your computer's sound and shows translated captions.",
+        ttk.Label(root, text="Translates what you hear, say, type or open, into any language. Works offline.",
                   foreground="#555").grid(row=r, column=0, columnspan=3, sticky="w", pady=(0, 8))
 
         r += 1
-        ttk.Label(root, text="Listen to").grid(row=r, column=0, sticky="w", **pad)
+        nb = self.nb = ttk.Notebook(root)
+        nb.grid(row=r, column=0, columnspan=3, sticky="nsew", pady=(0, 4))
+        live = ttk.Frame(nb, padding=(2, 6))
+        nb.add(live, text="Live captions")
+        top_r = r
+        r = 0
+        ttk.Label(live, text="Listen to").grid(row=r, column=0, sticky="w", **pad)
         self.src_kind = tk.StringVar(value=self.s.audio_source)
-        kind_box = ttk.Combobox(root, state="readonly", width=34, values=[
+        kind_box = ttk.Combobox(live, state="readonly", width=34, values=[
             "System audio (what you hear)", "Microphone"])
         kind_box.current(0 if self.s.audio_source == "loopback" else 1)
         kind_box.bind("<<ComboboxSelected>>", lambda e: self._on_kind(kind_box.current()))
         kind_box.grid(row=r, column=1, columnspan=2, sticky="we", **pad)
 
         r += 1
-        ttk.Label(root, text="Device").grid(row=r, column=0, sticky="w", **pad)
-        self.dev_box = ttk.Combobox(root, state="readonly", width=34)
+        ttk.Label(live, text="Device").grid(row=r, column=0, sticky="w", **pad)
+        self.dev_box = ttk.Combobox(live, state="readonly", width=34)
         self.dev_box.grid(row=r, column=1, columnspan=2, sticky="we", **pad)
         self._refresh_devices()
 
         r += 1
-        ttk.Label(root, text="Spoken language").grid(row=r, column=0, sticky="w", **pad)
+        ttk.Label(live, text="Spoken language").grid(row=r, column=0, sticky="w", **pad)
         self._src_choices = L.source_choices()
-        self.src_box = ttk.Combobox(root, state="readonly", width=34,
+        self.src_box = ttk.Combobox(live, state="readonly", width=34,
                                     values=[n for _, n in self._src_choices])
         self.src_box.current(self._index(self._src_choices, self.s.source_lang))
         self.src_box.grid(row=r, column=1, columnspan=2, sticky="we", **pad)
 
         r += 1
-        ttk.Label(root, text="Captions in").grid(row=r, column=0, sticky="w", **pad)
+        ttk.Label(live, text="Captions in").grid(row=r, column=0, sticky="w", **pad)
         self._tgt_choices = L.target_choices()
-        self.tgt_box = ttk.Combobox(root, state="readonly", width=34,
+        self.tgt_box = ttk.Combobox(live, state="readonly", width=34,
                                     values=[n for _, n in self._tgt_choices])
         self.tgt_box.current(self._index(self._tgt_choices, self.s.target_lang))
         self.tgt_box.grid(row=r, column=1, columnspan=2, sticky="we", **pad)
 
         r += 1
-        ttk.Label(root, text="Speech model").grid(row=r, column=0, sticky="w", **pad)
-        self._asr_keys = ["auto"] + list(ASR_MODELS)
-        self.asr_box = ttk.Combobox(root, state="readonly", width=34,
-                                    values=[AUTO_ASR_LABEL] + [ASR_MODELS[k].label for k in ASR_MODELS])
-        self.asr_box.current(self._asr_keys.index(self.s.asr_model) if self.s.asr_model in self._asr_keys else 0)
-        self.asr_box.grid(row=r, column=1, columnspan=2, sticky="we", **pad)
-
-        r += 1
-        ttk.Label(root, text="Processor").grid(row=r, column=0, sticky="w", **pad)
-        self._dev_opts = [("auto", "Automatic (use NVIDIA GPU if present)"), ("cpu", "CPU only"),
-                          ("cuda", "NVIDIA GPU")]
-        self.cpu_box = ttk.Combobox(root, state="readonly", width=34, values=[n for _, n in self._dev_opts])
-        self.cpu_box.current(self._index(self._dev_opts, self.s.compute_device))
-        self.cpu_box.grid(row=r, column=1, columnspan=2, sticky="we", **pad)
-
-        r += 1
-        opts = ttk.Frame(root)
+        opts = ttk.Frame(live)
         opts.grid(row=r, column=0, columnspan=3, sticky="w", padx=6, pady=(6, 0))
         self.v_orig = tk.BooleanVar(value=self.s.show_original)
         self.v_partial = tk.BooleanVar(value=self.s.show_partials)
@@ -325,17 +316,41 @@ class App(tk.Tk):
         self.v_direct = tk.BooleanVar(value=self.s.whisper_direct_english)
         ttk.Checkbutton(opts, text="Also show the original words", variable=self.v_orig,
                         command=self._apply_style).grid(row=0, column=0, sticky="w")
-        ttk.Checkbutton(opts, text="Show words while the sentence is still being spoken",
-                        variable=self.v_partial).grid(row=1, column=0, sticky="w")
         ttk.Checkbutton(opts, text="Let clicks pass through the caption bar", variable=self.v_click,
-                        command=self._apply_click).grid(row=2, column=0, sticky="w")
-        ttk.Checkbutton(opts, text="Keep the detected language once sure (steadier for films)",
-                        variable=self.v_lock).grid(row=3, column=0, sticky="w")
-        ttk.Checkbutton(opts, text="English captions: let Whisper translate directly (faster)",
-                        variable=self.v_direct).grid(row=4, column=0, sticky="w")
+                        command=self._apply_click).grid(row=1, column=0, sticky="w")
+        self.v_speak = tk.BooleanVar(value=self.s.speak_captions)
+        ttk.Checkbutton(opts, text="Read the captions aloud (voice-over; turn the film down a little)",
+                        variable=self.v_speak).grid(row=2, column=0, sticky="w")
+
+        # Advanced: the app picks the fastest settings for this PC by itself; these override it.
+        r += 1
+        self.adv_btn = ttk.Button(live, text="Advanced settings ▸", command=self._toggle_advanced)
+        self.adv_btn.grid(row=r, column=0, columnspan=3, sticky="w", padx=10, pady=(6, 0))
+        r += 1
+        adv = self.adv = ttk.Frame(live)
+        adv.grid(row=r, column=0, columnspan=3, sticky="we")
+        ttk.Label(adv, text="Speech model").grid(row=0, column=0, sticky="w", **pad)
+        self._asr_keys = ["auto"] + list(ASR_MODELS)
+        self.asr_box = ttk.Combobox(adv, state="readonly", width=34,
+                                    values=[AUTO_ASR_LABEL] + [ASR_MODELS[k].label for k in ASR_MODELS])
+        self.asr_box.current(self._asr_keys.index(self.s.asr_model) if self.s.asr_model in self._asr_keys else 0)
+        self.asr_box.grid(row=0, column=1, columnspan=2, sticky="we", **pad)
+        ttk.Label(adv, text="Processor").grid(row=1, column=0, sticky="w", **pad)
+        self._dev_opts = [("auto", "Automatic (use NVIDIA GPU if present)"), ("cpu", "CPU only"),
+                          ("cuda", "NVIDIA GPU")]
+        self.cpu_box = ttk.Combobox(adv, state="readonly", width=34, values=[n for _, n in self._dev_opts])
+        self.cpu_box.current(self._index(self._dev_opts, self.s.compute_device))
+        self.cpu_box.grid(row=1, column=1, columnspan=2, sticky="we", **pad)
+        ttk.Checkbutton(adv, text="Show words while the sentence is still being spoken",
+                        variable=self.v_partial).grid(row=2, column=0, columnspan=3, sticky="w", padx=6)
+        ttk.Checkbutton(adv, text="Keep the detected language once sure (steadier for films)",
+                        variable=self.v_lock).grid(row=3, column=0, columnspan=3, sticky="w", padx=6)
+        ttk.Checkbutton(adv, text="English captions: speech model translates by itself (faster)",
+                        variable=self.v_direct).grid(row=4, column=0, columnspan=3, sticky="w", padx=6)
+        adv.grid_remove()
 
         r += 1
-        sl = ttk.Frame(root)
+        sl = ttk.Frame(live)
         sl.grid(row=r, column=0, columnspan=3, sticky="we", padx=10, pady=(8, 0))
         ttk.Label(sl, text="Text size").grid(row=0, column=0, sticky="w")
         self.v_font = tk.IntVar(value=self.s.font_size)
@@ -351,14 +366,24 @@ class App(tk.Tk):
                     command=self._apply_style).grid(row=2, column=1, sticky="w", padx=8)
 
         r += 1
-        btns = ttk.Frame(root)
+        btns = ttk.Frame(live)
         btns.grid(row=r, column=0, columnspan=3, sticky="we", pady=(12, 4))
         self.start_btn = ttk.Button(btns, text="▶  Start live captions", command=self.toggle)
         self.start_btn.grid(row=0, column=0, sticky="we", ipady=6, padx=(10, 6))
-        ttk.Button(btns, text="Make subtitle file…", command=self._make_srt).grid(row=0, column=1, padx=6)
-        ttk.Button(btns, text="Save transcript…", command=self._save_transcript).grid(row=0, column=2, padx=6)
+        ttk.Button(btns, text="Save transcript…", command=self._save_transcript).grid(row=0, column=1, padx=6)
+        files = ttk.Frame(live)
+        files.grid(row=r + 1, column=0, columnspan=3, sticky="we", pady=(2, 4))
+        ttk.Label(files, text="For a film on disk:").grid(row=0, column=0, padx=(10, 6))
+        ttk.Button(files, text="Make subtitle file…", command=self._make_srt).grid(row=0, column=1, padx=4)
+        ttk.Button(files, text="Make voice-over track…", command=self._make_voiceover).grid(row=0, column=2,
+                                                                                         padx=4)
         btns.columnconfigure(0, weight=1)
 
+        r = top_r
+        self._build_speak(nb)
+        self._build_conversation(nb)
+        self._build_documents(nb)
+        self._build_about(nb)
         r += 1
         self.status = ttk.Label(root, text="Pick your languages, then press Start.", foreground="#333",
                                 wraplength=430)
@@ -367,6 +392,300 @@ class App(tk.Tk):
         ttk.Label(root, text=f"v{__version__} · models are saved in {data_dir()}", foreground="#888",
                   font=("Segoe UI", 8), wraplength=430).grid(row=r, column=0, columnspan=3, sticky="w",
                                                              padx=10, pady=(4, 0))
+
+    def _toggle_advanced(self):
+        if self.adv.winfo_ismapped():
+            self.adv.grid_remove()
+            self.adv_btn.configure(text="Advanced settings ▸")
+        else:
+            self.adv.grid()
+            self.adv_btn.configure(text="Advanced settings ▾")
+
+    # ---------------------------------------------------------------- other tabs
+    VOICE_OPTS = [("auto", "Automatic"), ("offline", "Offline voice (Meta MMS)"),
+                  ("windows", "Windows voice")]
+
+    def _lang_box(self, parent, choices, code, width=30):
+        box = ttk.Combobox(parent, state="readonly", width=width, values=[n for _, n in choices])
+        box.current(self._index(choices, code))
+        return box
+
+    def _build_speak(self, nb):
+        pad = dict(padx=8, pady=4)
+        f = ttk.Frame(nb, padding=(2, 6))
+        nb.add(f, text="Speak text")
+        ttk.Label(f, text="Type or paste text. It is translated and read aloud.").grid(
+            row=0, column=0, columnspan=4, sticky="w", **pad)
+        self.say_in = tk.Text(f, width=56, height=6, wrap="word", font=("Segoe UI", 10))
+        self.say_in.grid(row=1, column=0, columnspan=4, sticky="we", **pad)
+        self._from_choices = [(L.AUTO, "Detect automatically")] + L.target_choices()
+        ttk.Label(f, text="From").grid(row=2, column=0, sticky="w", **pad)
+        self.say_from = self._lang_box(f, self._from_choices, self.s.speak_from, 22)
+        self.say_from.grid(row=2, column=1, sticky="w", **pad)
+        ttk.Label(f, text="To").grid(row=2, column=2, sticky="w", **pad)
+        self.say_to = self._lang_box(f, self._tgt_choices, self.s.target_lang, 22)
+        self.say_to.grid(row=2, column=3, sticky="w", **pad)
+        ttk.Label(f, text="Voice").grid(row=3, column=0, sticky="w", **pad)
+        self.voice_box = self._lang_box(f, self.VOICE_OPTS, self.s.voice_engine, 22)
+        self.voice_box.grid(row=3, column=1, sticky="w", **pad)
+        ttk.Label(f, text="Speed").grid(row=3, column=2, sticky="w", **pad)
+        self.v_rate = tk.DoubleVar(value=self.s.speech_rate)
+        ttk.Scale(f, from_=0.6, to=1.6, variable=self.v_rate, length=150).grid(row=3, column=3, sticky="w", **pad)
+        b = ttk.Frame(f)
+        b.grid(row=4, column=0, columnspan=4, sticky="we", pady=(6, 2))
+        self.say_btn = ttk.Button(b, text="▶  Translate and speak", command=lambda: self._speak_text(True))
+        self.say_btn.grid(row=0, column=0, padx=8, ipady=4)
+        ttk.Button(b, text="Save as audio…", command=lambda: self._speak_text(False)).grid(row=0, column=1, padx=4)
+        ttk.Button(b, text="Stop", command=self._stop_speaking).grid(row=0, column=2, padx=4)
+        ttk.Label(f, text="Translation").grid(row=5, column=0, columnspan=4, sticky="w", **pad)
+        self.say_out = tk.Text(f, width=56, height=5, wrap="word", font=("Segoe UI", 10), state="disabled",
+                               background="#f4f4f4")
+        self.say_out.grid(row=6, column=0, columnspan=4, sticky="we", **pad)
+        self._say_player = None
+
+    def _build_conversation(self, nb):
+        pad = dict(padx=8, pady=4)
+        f = ttk.Frame(nb, padding=(2, 6))
+        nb.add(f, text="Conversation")
+        ttk.Label(f, text="Two people, two languages, one microphone. Each person speaks in turn;\n"
+                          "the app shows and says it in the other person's language.",
+                  justify="left").grid(row=0, column=0, columnspan=4, sticky="w", **pad)
+        ttk.Label(f, text="Person A speaks").grid(row=1, column=0, sticky="w", **pad)
+        self.pair_a = self._lang_box(f, self._tgt_choices, self.s.pair_a, 24)
+        self.pair_a.grid(row=1, column=1, sticky="w", **pad)
+        ttk.Label(f, text="Person B speaks").grid(row=2, column=0, sticky="w", **pad)
+        self.pair_b = self._lang_box(f, self._tgt_choices, self.s.pair_b, 24)
+        self.pair_b.grid(row=2, column=1, sticky="w", **pad)
+        self.v_conv_speak = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text="Say each translation aloud", variable=self.v_conv_speak).grid(
+            row=3, column=0, columnspan=2, sticky="w", padx=6)
+        self.conv_btn = ttk.Button(f, text="▶  Start conversation", command=self._toggle_conversation)
+        self.conv_btn.grid(row=4, column=0, columnspan=2, sticky="w", padx=8, pady=8, ipady=4)
+        self.conv_log = tk.Text(f, width=56, height=11, wrap="word", font=("Segoe UI", 10), state="disabled",
+                                background="#f4f4f4")
+        self.conv_log.grid(row=5, column=0, columnspan=4, sticky="we", **pad)
+        self.conv_log.tag_configure("orig", foreground="#666")
+        self.conv_log.tag_configure("tr", font=("Segoe UI", 11, "bold"))
+
+    def _build_documents(self, nb):
+        pad = dict(padx=8, pady=4)
+        f = ttk.Frame(nb, padding=(2, 6))
+        nb.add(f, text="Documents")
+        ttk.Label(f, text="Translate a text file (.txt), Word document (.docx) or subtitle file\n"
+                          "(.srt, .vtt). The translated copy is saved next to the original.",
+                  justify="left").grid(row=0, column=0, columnspan=3, sticky="w", **pad)
+        self.doc_path = tk.StringVar()
+        ttk.Entry(f, textvariable=self.doc_path, width=44).grid(row=1, column=0, columnspan=2, sticky="we", **pad)
+        ttk.Button(f, text="Choose…", command=self._pick_doc).grid(row=1, column=2, **pad)
+        ttk.Label(f, text="From").grid(row=2, column=0, sticky="w", **pad)
+        self.doc_from = self._lang_box(f, self._from_choices, L.AUTO, 30)
+        self.doc_from.grid(row=2, column=1, sticky="w", **pad)
+        ttk.Label(f, text="To").grid(row=3, column=0, sticky="w", **pad)
+        self.doc_to = self._lang_box(f, self._tgt_choices, self.s.doc_target, 30)
+        self.doc_to.grid(row=3, column=1, sticky="w", **pad)
+        self.doc_btn = ttk.Button(f, text="▶  Translate document", command=self._translate_doc)
+        self.doc_btn.grid(row=4, column=0, columnspan=2, sticky="w", padx=8, pady=8, ipady=4)
+        self.doc_prog = ttk.Progressbar(f, length=380, maximum=1.0)
+        self.doc_prog.grid(row=5, column=0, columnspan=3, sticky="we", **pad)
+
+    def _build_about(self, nb):
+        from .credits import licenses_text
+
+        f = ttk.Frame(nb, padding=(2, 6))
+        nb.add(f, text="About")
+        ttk.Label(f, text=f"{APP_TITLE} {__version__}", font=("Segoe UI", 11, "bold")).grid(
+            row=0, column=0, sticky="w", padx=8, pady=(4, 0))
+        ttk.Label(f, text="Free for personal, non-commercial use. Built on these models and libraries:").grid(
+            row=1, column=0, sticky="w", padx=8, pady=(0, 4))
+        t = tk.Text(f, width=60, height=17, wrap="word", font=("Segoe UI", 9), background="#f4f4f4")
+        t.insert("1.0", licenses_text())
+        t.configure(state="disabled")
+        sb = ttk.Scrollbar(f, orient="vertical", command=t.yview)
+        t.configure(yscrollcommand=sb.set)
+        t.grid(row=2, column=0, sticky="nsew", padx=(8, 0))
+        sb.grid(row=2, column=1, sticky="ns")
+
+    @staticmethod
+    def _set_text(widget, text):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", text)
+        widget.configure(state="disabled")
+
+    # ---------------------------------------------------------------- speak text
+    def _speak_text(self, play: bool):
+        text = self.say_in.get("1.0", "end").strip()
+        if not text:
+            self.set_status("Type some text first.")
+            return
+        if self._busy:
+            return
+        src = self._from_choices[self.say_from.current()][0]
+        tgt = self._tgt_choices[self.say_to.current()][0]
+        voice = self.VOICE_OPTS[self.voice_box.current()][0]
+        rate = round(float(self.v_rate.get()), 2)
+        self.s.speak_from, self.s.voice_engine, self.s.speech_rate = src, voice, rate
+        path = None
+        if not play:
+            path = filedialog.asksaveasfilename(defaultextension=".wav", filetypes=[("Audio", "*.wav")])
+            if not path:
+                return
+        self._busy = True
+        self.set_status("Translating…")
+
+        def work():
+            from .documents import detect_language
+            from .tts import Player, write_wav
+
+            try:
+                s_lang = src if src != L.AUTO else detect_language(text)
+                out = text
+                if s_lang and s_lang != tgt:
+                    out = self.engine.load_translator(self.s.compute_device).translate(text, s_lang, tgt)
+                self.events.put(("say_text", out))
+                self.events.put(("status", f"Getting the voice ready ({self.engine.get_tts().voice_name(tgt, voice)})…"))
+                sp = self.engine.get_tts().synth(out, tgt, voice, rate)
+                if path:
+                    write_wav(path, sp.audio, sp.rate)
+                    self.events.put(("say_done", f"Saved {path}"))
+                    return
+                if self._say_player is None:
+                    self._say_player = Player(device_id=self.s.speech_device or None)
+                    self._say_player.start()
+                self._say_player.say(sp)
+                self.events.put(("say_done", f"Speaking {L.language_name(tgt)} ({sp.voice})."))
+            except Exception as e:
+                log.exception("speak failed")
+                self.events.put(("say_done", f"Could not speak: {e}"))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _stop_speaking(self):
+        if self._say_player is not None:
+            self._say_player.stop()
+            self._say_player = None
+
+    # ---------------------------------------------------------------- conversation
+    def _toggle_conversation(self):
+        if self._busy:
+            return
+        if self.engine.running:
+            self.engine.stop()
+            self._mode = None
+            self.conv_btn.configure(text="▶  Start conversation")
+            self.start_btn.configure(text="▶  Start live captions")
+            self.set_status("Stopped.")
+            return
+        a = self._tgt_choices[self.pair_a.current()][0]
+        b = self._tgt_choices[self.pair_b.current()][0]
+        if a == b:
+            self.set_status("Pick two different languages.")
+            return
+        self.s.pair_a, self.s.pair_b = a, b
+        self._collect()
+        self.s.save()
+        self._mode = "conv"
+        self._busy = True
+        self.conv_btn.configure(text="Starting…")
+        self._set_text(self.conv_log, "")
+        s, speak = self.s, self.v_conv_speak.get()
+
+        def work():
+            try:
+                self.engine.load_models(s.asr_model, s.compute_device, need_mt=True)
+                cfg = config_from_settings(s)
+                cfg.pair, cfg.show_partials, cfg.lock_language = (a, b), False, False
+                cfg.source_lang = L.AUTO
+                opts = None
+                if speak:
+                    for lang in (a, b):
+                        self.engine.get_tts().prepare(lang, s.voice_engine)
+                    opts = {"voice": s.voice_engine, "rate": s.speech_rate, "output": s.speech_device or None}
+                mic = next((d.id for d in self._mic_devices() if d.id == s.device_id), None)
+                self.engine.start(cfg, "microphone", device_id=mic, speak=opts)
+                self.events.put(("conv_started", None))
+            except Exception as e:
+                log.exception("conversation failed")
+                self.events.put(("conv_failed", str(e)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _mic_devices(self):
+        try:
+            return [d for d in list_devices() if d.kind == "microphone"]
+        except Exception:
+            return []
+
+    def _conv_line(self, cap):
+        self.conv_log.configure(state="normal")
+        who = "A" if cap.source_lang == self.s.pair_a else "B"
+        self.conv_log.insert("end", f"{who}: {cap.source_text}\n", "orig")
+        self.conv_log.insert("end", f"→ {cap.text}\n\n", "tr")
+        self.conv_log.see("end")
+        self.conv_log.configure(state="disabled")
+
+    # ---------------------------------------------------------------- documents
+    def _pick_doc(self):
+        p = filedialog.askopenfilename(title="Choose a document", filetypes=[
+            ("Documents", "*.txt *.docx *.srt *.vtt"), ("All files", "*.*")])
+        if p:
+            self.doc_path.set(p)
+
+    def _translate_doc(self):
+        path = self.doc_path.get().strip()
+        if not path or not os.path.isfile(path):
+            self.set_status("Choose a document first.")
+            return
+        if self._busy:
+            return
+        src = self._from_choices[self.doc_from.current()][0]
+        tgt = self._tgt_choices[self.doc_to.current()][0]
+        self.s.doc_target = tgt
+        self._busy = True
+        self.doc_btn.configure(state="disabled")
+        self.set_status("Translating the document…")
+
+        def work():
+            from .documents import translate_document
+
+            try:
+                tr = self.engine.load_translator(self.s.compute_device)
+                out, _ = translate_document(tr, path, tgt, src, progress=lambda f, *_: self.events.put(("doc_prog", f)))
+                self.events.put(("doc_done", out))
+            except Exception as e:
+                log.exception("document failed")
+                self.events.put(("doc_done", f"!{e}"))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------------------------------------------------------------- voice-over track
+    def _make_voiceover(self):
+        path = filedialog.askopenfilename(title="Choose a video or audio file",
+                                          filetypes=[("Media", "*.mp4 *.mkv *.avi *.mov *.webm *.mp3 *.wav "
+                                                                "*.m4a *.flac *.ogg"), ("All files", "*.*")])
+        if not path or self._busy:
+            return
+        self._collect()
+        self.s.save()
+        s = self.s
+        self._busy = True
+
+        def work():
+            from .dub import make_voiceover
+
+            try:
+                self.engine.load_models(s.asr_model, s.compute_device, need_mt=True)
+                out = make_voiceover(self.engine.asr, self.engine.translator, self.engine.get_tts(), path,
+                                     s.target_lang, s.source_lang, voice=s.voice_engine,
+                                     progress=lambda f, t: self.events.put(
+                                         ("status", f"Making the voice-over… {int(f * 100)}%  {t[:50]}")))
+                self.events.put(("vo_done", out))
+            except Exception as e:
+                log.exception("voice-over failed")
+                self.events.put(("vo_done", f"!{e}"))
+
+        self.set_status("Making the voice-over track…")
+        threading.Thread(target=work, daemon=True).start()
 
     @staticmethod
     def _index(choices, code):
@@ -407,6 +726,7 @@ class App(tk.Tk):
         s.click_through = self.v_click.get()
         s.lock_language = self.v_lock.get()
         s.whisper_direct_english = self.v_direct.get()
+        s.speak_captions = self.v_speak.get()
         s.font_size = int(self.v_font.get())
         s.bg_opacity = round(float(self.v_alpha.get()), 2)
         try:
@@ -428,7 +748,9 @@ class App(tk.Tk):
             return
         if self.engine.running:
             self.engine.stop()
+            self._mode = None
             self.start_btn.configure(text="▶  Start live captions")
+            self.conv_btn.configure(text="▶  Start conversation")
             self.set_status("Stopped.")
             return
         self._collect()
@@ -437,6 +759,7 @@ class App(tk.Tk):
 
     def start_live(self, file_path: str | None = None, speed: float = 1.0):
         self._busy = True
+        self._mode = "live"
         self.start_btn.configure(text="Starting…")
         self.transcript.clear()
         self.overlay.clear()
@@ -449,7 +772,11 @@ class App(tk.Tk):
                 self.engine.load_models(s.asr_model, s.compute_device, need_mt=need_mt)
                 cfg = config_from_settings(s)
                 kind = "file" if file_path else s.audio_source
-                self.engine.start(cfg, kind, device_id=s.device_id, path=file_path, speed=speed)
+                speak = None
+                if s.speak_captions:
+                    self.engine.get_tts().prepare(s.target_lang, s.voice_engine)
+                    speak = {"voice": s.voice_engine, "rate": s.speech_rate, "output": s.speech_device or None}
+                self.engine.start(cfg, kind, device_id=s.device_id, path=file_path, speed=speed, speak=speak)
                 self.events.put(("started", None))
             except Exception as e:
                 log.exception("start failed")
@@ -469,6 +796,11 @@ class App(tk.Tk):
                     if cap.kind == "error":
                         self.set_status(f"Problem: {cap.message}")
                         continue
+                    if self._mode == "conv":
+                        if cap.kind == "final" and cap.text:
+                            self.transcript.append(cap)
+                            self._conv_line(cap)
+                        continue
                     self.overlay.show_caption(cap)
                     if cap.kind == "final" and cap.text:
                         self.transcript.append(cap)
@@ -487,6 +819,36 @@ class App(tk.Tk):
                     self.set_status(f"Could not start: {payload}")
                     if not self.smoketest:
                         messagebox.showerror(APP_TITLE, f"Could not start:\n\n{payload}")
+                elif kind == "conv_started":
+                    self._busy = False
+                    self.conv_btn.configure(text="■  Stop conversation")
+                    self.set_status("Listening on the microphone. Speak one at a time.")
+                elif kind == "conv_failed":
+                    self._busy = False
+                    self._mode = None
+                    self.conv_btn.configure(text="▶  Start conversation")
+                    self.set_status(f"Could not start: {payload}")
+                elif kind == "say_text":
+                    self._set_text(self.say_out, payload)
+                elif kind == "say_done":
+                    self._busy = False
+                    self.set_status(payload)
+                elif kind == "doc_prog":
+                    self.doc_prog.configure(value=payload)
+                elif kind in ("doc_done", "vo_done"):
+                    self._busy = False
+                    self.doc_btn.configure(state="normal")
+                    what = "document" if kind == "doc_done" else "voice-over track"
+                    if payload.startswith("!"):
+                        self.set_status(f"Could not make the {what}: {payload[1:]}")
+                    else:
+                        self.doc_prog.configure(value=1.0)
+                        self.set_status(f"Saved the {what}: {payload}")
+                        if kind == "vo_done" and not self.smoketest:
+                            messagebox.showinfo(APP_TITLE, f"Saved the voice-over to:\n{payload}\n\n"
+                                                           "In VLC: Audio > Audio Track, or "
+                                                           "Media > Open Multiple Files… > Show more options > "
+                                                           "Play another media synchronously.")
                 elif kind == "srt_done":
                     self.set_status(f"Subtitle file saved: {payload}")
                     if not self.smoketest:
@@ -545,6 +907,7 @@ class App(tk.Tk):
         self.overlay._end_drag()
         self.s.save()
         self.engine.stop()
+        self._stop_speaking()
         self.destroy()
 
     # ---------------------------------------------------------------- automated GUI check
