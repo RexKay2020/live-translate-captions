@@ -123,12 +123,20 @@ class CoreMediaC:
         """The raw CMSampleBufferRef behind PyObjC's proxy."""
         if isinstance(obj, int):
             return obj
+        # without PyObjC's CoreMedia types (Intel Macs) the buffer arrives as a bare objc.ObjCPointer
+        raw = getattr(obj, "pointerAsInteger", None)
+        if raw is not None:
+            return int(raw)
         try:
             return int(obj.__c_void_p__().value)
         except Exception:
+            pass
+        try:
             import objc
 
             return int(objc.pyobjc_id(obj))
+        except Exception as e:
+            raise TypeError(f"unexpected sound buffer type {type(obj).__name__}") from e
 
     def num_samples(self, p) -> int:
         return int(self._num(p))

@@ -85,6 +85,15 @@ def test_sample_buffer_planar_and_interleaved():
     assert np.allclose(maccapture.sample_buffer_to_mono("sb", _FakeCM(False, 2, inter, 4)), 0.2)
 
 
+def test_coremedia_pointer_from_bare_objc_pointer():
+    import types as _t
+
+    from livesubs import maccapture
+
+    assert maccapture.CoreMediaC.ptr(_t.SimpleNamespace(pointerAsInteger=1234)) == 1234
+    assert maccapture.CoreMediaC.ptr(99) == 99
+
+
 def test_coremedia_struct_size():
     import ctypes
 
