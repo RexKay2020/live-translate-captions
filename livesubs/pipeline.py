@@ -196,7 +196,8 @@ class Pipeline:
             if ev.kind != "final":
                 return
             lang, tgt = self._pair_side(ev.audio)
-        use_direct = (self.cfg.whisper_direct_english and tgt == "eng_Latn")
+        use_direct = (self.cfg.whisper_direct_english and tgt == "eng_Latn"
+                      and (lang is None or lang in L.DIRECT_ENGLISH_OK))
         t0 = self.clock()
         tr: Transcript = self.asr.transcribe(ev.audio, language=lang,
                                              task="translate" if use_direct else "transcribe",
@@ -211,6 +212,10 @@ class Pipeline:
             return
         src_lang = lang or tr.language
         src_nllb = L.whisper_to_nllb(src_lang)
+        if use_direct and lang is None and src_lang not in L.DIRECT_ENGLISH_OK and src_nllb:
+            # The speech model can't translate this language well: transcribe it and use NLLB.
+            tr = self.asr.transcribe(ev.audio, language=src_lang, task="transcribe", prompt=None)
+            use_direct = False
         if use_direct:
             text = tr.text
             source_text = ""

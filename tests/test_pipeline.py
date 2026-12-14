@@ -89,6 +89,27 @@ def test_english_target_uses_whisper_translate_by_default():
     assert [c.text for c in caps if c.kind == "final"] == ["hola amigo"]
 
 
+def test_japanese_to_english_uses_nllb_not_whisper_translate():
+    asr, mt = FakeASR(["(bad translation)", "こんにちは"], lang="ja"), FakeMT()
+    cfg = PipelineConfig(target_lang="eng_Latn", show_partials=False, segmenter=SegmenterConfig(partial_every=0))
+    caps = run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(2), sil(1)]))
+    assert [c[2] for c in asr.calls] == ["translate", "transcribe"] and asr.calls[1][1] == "ja"
+    assert mt.calls[0] == ("こんにちは", "jpn_Jpan", "eng_Latn")
+    assert [c.text for c in caps if c.kind == "final"] == ["[eng_Latn] こんにちは"]
+
+
+def test_pair_mode_translates_each_side_to_the_other():
+    class PairASR(FakeASR):
+        def pick_language(self, audio, candidates):
+            return self.lang, 0.9
+
+    asr, mt = PairASR(["hello there"], lang="en"), FakeMT()
+    cfg = PipelineConfig(target_lang="eng_Latn", pair=("eng_Latn", "spa_Latn"), show_partials=False,
+                         segmenter=SegmenterConfig(partial_every=0))
+    caps = [c for c in run_pipeline(asr, mt, cfg, np.concatenate([sil(0.5), tone(2), sil(1)])) if c.kind == "final"]
+    assert caps[0].target_lang == "spa_Latn" and caps[0].text == "[spa_Latn] hello there"
+
+
 def test_fixed_source_language_is_passed_to_whisper():
     asr, mt = FakeASR(["bonjour"], lang="fr"), FakeMT()
     cfg = PipelineConfig(source_lang="fr", target_lang="deu_Latn", show_partials=False,

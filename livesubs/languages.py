@@ -221,3 +221,10 @@ def resolve_source(value: str | None) -> str:
         if n.lower() == low:
             return c
     raise ValueError(f"Unknown spoken language: {value!r}")
+
+
+# Spoken languages the small Whisper models translate straight into English well. For the rest
+# (Japanese, Chinese, Arabic, Hindi, ...) the app transcribes them and uses NLLB instead; tests showed
+# Base's own translation of Japanese is often left in Japanese.
+DIRECT_ENGLISH_OK = {"en", "es", "fr", "de", "it", "pt", "nl", "ca", "gl", "ro", "sv", "da", "no", "nn", "pl",
+                     "cs", "sk", "ru", "uk"}

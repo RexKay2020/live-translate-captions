@@ -38,6 +38,13 @@ def translated_segments(asr, translator, audio, target_nllb: str, source_lang: s
     duration = len(audio) / 16000.0
     lang = None if source_lang == L.AUTO else source_lang
     direct = direct_english and target_nllb == "eng_Latn"
+    if direct and lang is None and hasattr(asr.model, "detect_language"):
+        try:
+            lang = asr.model.detect_language(audio[: 16000 * 30])[0]
+        except Exception:
+            pass
+    if lang is not None and lang not in L.DIRECT_ENGLISH_OK:
+        direct = False
     segments, info = asr.model.transcribe(
         audio, language=lang, task="translate" if direct else "transcribe", beam_size=5, vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 500, "max_speech_duration_s": 12},

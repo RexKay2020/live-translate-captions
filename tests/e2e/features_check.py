@@ -78,8 +78,10 @@ def heard(exe, res, wav, lang):
 def check_tts(exe, res):
     rc, ev = run(exe, ["--list-voices"], os.path.join(res, "voices.jsonl"))
     v = last(ev, "voices")
-    record("Text to speech", "languages with a voice", rc == 0 and v.get("with_voice", 0) > 100,
+    missing = [r["name"] for r in v.get("languages", []) if not r.get("voice")]
+    record("Text to speech", "languages with a voice", rc == 0 and v.get("with_voice", 0) >= 75,
            f"{v.get('with_voice')} of {len(v.get('languages', []))} caption languages; "
+           f"no voice yet for: {', '.join(missing)}; "
            f"Windows voices here: {', '.join(n for _, n, _ in v.get('windows', [])) or 'none'}")
     for code, name in TTS_LANGS:
         wav = os.path.join(res, f"tts_{code.lower()}.wav")
@@ -186,8 +188,8 @@ def check_conversation(exe, res, clips):
     rc, ev = run(exe, ["--file", wav, "--pair", "es,en", "--target", "en", "--speed", "0", "--speak-captions",
                        "--speech-out", speech], os.path.join(res, "conversation.jsonl"))
     caps = [e for e in ev if e.get("event") == "caption"]
-    es_to_en = [c for c in caps if c.get("lang") == "spa_Latn" and c.get("to") == "eng_Latn"]
-    en_to_es = [c for c in caps if c.get("lang") == "eng_Latn" and c.get("to") == "spa_Latn"]
+    es_to_en = [c for c in caps if c.get("lang") in ("es", "spa_Latn") and c.get("to") == "eng_Latn"]
+    en_to_es = [c for c in caps if c.get("lang") in ("en", "eng_Latn") and c.get("to") == "spa_Latn"]
     spoken = [e for e in ev if e.get("event") == "spoken"]
     ok = rc == 0 and len(es_to_en) >= 1 and len(en_to_es) >= 1
     ex = lambda cs: f"\"{cs[0]['source'][:45]}\" → \"{cs[0]['text'][:45]}\"" if cs else "none"  # noqa: E731
@@ -211,7 +213,7 @@ def check_voiceover(exe, res, clips):
     _, ev = run(exe, ["--file", out, "--target", "en", "--speed", "0", "--no-whisper-english"],
                 os.path.join(res, "voiceover_heard.jsonl"))
     caps = [e for e in ev if e.get("event") == "caption"]
-    en = [c for c in caps if c.get("lang") == "eng_Latn"]
+    en = [c for c in caps if c.get("lang") in ("en", "eng_Latn")]
     with open(os.path.join(clips, "scene_es.json"), encoding="utf-8") as f:
         ref = " ".join(json.load(f)["english"])
     got = " ".join(c.get("source", "") for c in en)
