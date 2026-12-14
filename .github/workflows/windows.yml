@@ -103,16 +103,43 @@ jobs:
           Get-Content results\gui_result.json
           exit $p.ExitCode
 
-      - name: First start from the app window on a clean PC (downloads the models itself)
+      - name: Build the small installer (no models inside)
         shell: pwsh
         run: |
+          if (Test-Path dist\LiveTranslateCaptions\models) { Write-Error "small build must not hold models"; exit 1 }
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
+          Copy-Item livesubs\LICENSES.txt dist\LiveTranslateCaptions\LICENSES.txt
+          iscc /DEdition=Small packaging\installer.iss
+          $small = Get-ChildItem dist\LiveTranslateCaptions-Setup-*-Small.exe | Select-Object -First 1
+          "Small installer: {0:N0} MB" -f ($small.Length / 1MB)
+
+      - name: First start of the small installer on a clean PC (downloads the models with a progress bar)
+        shell: pwsh
+        run: |
+          $small = Get-ChildItem dist\LiveTranslateCaptions-Setup-*-Small.exe | Select-Object -First 1
+          Start-Process $small.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\LiveTranslateCaptions"
+          if (Test-Path "$app\models") { Write-Error "the small install has a models folder"; exit 1 }
           $env:LTC_DATA_DIR = "$env:RUNNER_TEMP\fresh-user"
           New-Item -ItemType Directory -Force $env:LTC_DATA_DIR | Out-Null
-          $p = Start-Process -FilePath dist\LiveTranslateCaptions\LiveTranslateCaptions.exe -ArgumentList '--gui-smoketest','clips\scene_es.wav','--target','fr','--screenshot','results\first_start_screenshot.png','--out','results\first_start_result.json','--seconds','400' -PassThru -Wait
+          $p = Start-Process -FilePath "$app\LiveTranslateCaptions.exe" -ArgumentList '--gui-smoketest','clips\scene_es.wav','--target','fr','--screenshot','results\first_start_screenshot.png','--download-screenshot','results\first_start_download.png','--out','results\first_start_result.json','--seconds','600' -PassThru -Wait
+          $code = $p.ExitCode
           Get-Content "$env:LTC_DATA_DIR\app.log" -Tail 15
-          Get-Content results\first_start_result.json
           Get-ChildItem "$env:LTC_DATA_DIR\models"
-          exit $p.ExitCode
+          $r = Get-Content -Raw -Encoding utf8 results\first_start_result.json | ConvertFrom-Json
+          "Captions: {0}; download bar shown: {1}; bar reached: {2}" -f $r.captions.Count, $r.first_start_download, $r.download_progress_max
+          if (-not $r.first_start_download) { Write-Error "no first-start download bar"; $code = 1 }
+          if ($r.download_progress_max -lt 0.9) { Write-Error "download bar did not reach the end"; $code = 1 }
+          if (-not (Test-Path results\first_start_download.png)) { Write-Error "no screenshot of the download bar"; $code = 1 }
+          # second start: everything is local now, so no download bar and it works with no internet
+          $env:HF_HUB_OFFLINE = "1"
+          $p2 = Start-Process -FilePath "$app\LiveTranslateCaptions.exe" -ArgumentList '--gui-smoketest','clips\scene_fr.wav','--target','en','--out','results\second_start_result.json','--seconds','300' -PassThru -Wait
+          $r2 = Get-Content -Raw -Encoding utf8 results\second_start_result.json | ConvertFrom-Json
+          "Second start offline: {0} captions; download bar shown: {1}" -f $r2.captions.Count, $r2.first_start_download
+          if ($p2.ExitCode -ne 0 -or $r2.first_start_download) { Write-Error "second start was not offline-ready"; $code = 1 }
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
+          exit $code
 
       - name: Score results
         shell: pwsh
@@ -144,13 +171,13 @@ jobs:
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
-          iscc packaging\installer.iss
+          iscc /DEdition=Full packaging\installer.iss
           Compress-Archive -CompressionLevel Fastest -Path dist\LiveTranslateCaptions -DestinationPath dist\LiveTranslateCaptions-portable.zip
 
       - name: Test the installer (silent install, run, uninstall)
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist\LiveTranslateCaptions-Setup-*.exe | Select-Object -First 1
+          $setup = Get-ChildItem dist\LiveTranslateCaptions-Setup-*-Full.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           "Installer size: {0:N0} MB" -f ($setup.Length / 1MB)
           $app = "$env:LOCALAPPDATA\Programs\LiveTranslateCaptions\ltc-cli.exe"
@@ -194,5 +221,6 @@ jobs:
           $tag = "build-${{ github.run_number }}"
           $files = @((Get-ChildItem dist\LiveTranslateCaptions-Setup-*.exe).FullName, 'dist\LiveTranslateCaptions-portable.zip', 'results\REPORT.md')
           if (Test-Path results\gui_screenshot.png) { $files += 'results\gui_screenshot.png' }
+          if (Test-Path results\first_start_download.png) { $files += 'results\first_start_download.png' }
           if (Test-Path ltcdata\app.log) { Copy-Item ltcdata\app.log results\app.log; $files += 'results\app.log' }
           gh release create $tag @files --title "Windows build ${{ github.run_number }}" --notes "Automatic test build from commit ${{ github.sha }}." --prerelease --target ${{ github.sha }}

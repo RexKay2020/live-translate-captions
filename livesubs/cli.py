@@ -357,6 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--capture-save", help="save captured audio to this .wav")
     p.add_argument("--gui-smoketest", metavar="MEDIA", help="(testing) run the GUI on a file, then exit")
     p.add_argument("--screenshot", help="(testing) screenshot path for --gui-smoketest")
+    p.add_argument("--download-screenshot", help="(testing) screenshot of the first-start download bar")
     p.add_argument("--seconds", type=float, default=90, help="(testing) time limit for --gui-smoketest")
     p.add_argument("-v", "--verbose", action="store_true")
     return p
@@ -407,7 +408,8 @@ def main(argv: list[str] | None = None) -> int:
         smoke = None
         if args.gui_smoketest:
             smoke = {"file": args.gui_smoketest, "target": args.target, "model": args.model,
-                     "screenshot": args.screenshot, "seconds": args.seconds, "result": args.out}
+                     "screenshot": args.screenshot, "seconds": args.seconds, "result": args.out,
+                     "download_screenshot": args.download_screenshot}
         run_gui(smoke)
         return 0
     except Exception as e:

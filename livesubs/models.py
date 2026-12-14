@@ -121,13 +121,62 @@ def _dir_size(path: str) -> int:
 
 
 ProgressCb = Callable[[str], None]
+FractionCb = Callable[[int, int], None]   # (bytes so far, bytes expected)
+
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
 
 
-def ensure_model(spec: ModelSpec, progress: ProgressCb | None = None) -> str:
-    """Return a local folder holding the model, downloading it if needed."""
+def _lock_for(spec: ModelSpec) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(spec.repo, threading.Lock())
+
+
+def ensure_model(spec: ModelSpec, progress: ProgressCb | None = None,
+                 fraction: FractionCb | None = None) -> str:
+    """Return a local folder holding the model, downloading it if needed.
+
+    Two callers asking for the same model at once (the first-start download and the Start
+    button) share one download: the second waits for the first, then finds the files."""
     local = find_local(spec)
     if local:
         return local
+    with _lock_for(spec):
+        local = find_local(spec)
+        if local:
+            return local
+        return _download(spec, progress, fraction)
+
+
+def first_start_models(device: str = "auto") -> list[ModelSpec]:
+    """The models the app needs with its standard settings: the automatic speech model and NLLB."""
+    return [ASR_MODELS[resolve_asr_model("auto", device)], MT_MODELS["nllb-600m"]]
+
+
+def missing_models(device: str = "auto") -> list[ModelSpec]:
+    return [m for m in first_start_models(device) if find_local(m) is None]
+
+
+def download_models(specs: list[ModelSpec], fraction: Callable[[float, str], None] | None = None) -> None:
+    """Download several models one after another, reporting overall progress 0..1 with a label."""
+    total = sum(m.approx_mb for m in specs) or 1
+    done_mb = 0
+    for m in specs:
+        name = m.label.split(" (")[0]
+
+        def each(got: int, expected: int, m=m, name=name, before=done_mb):
+            if fraction:
+                part = min(got, expected) / max(expected, 1) * m.approx_mb
+                fraction(min(0.99, (before + part) / total),
+                         f"{name} model: {min(got, expected) / 1048576:.0f} of {m.approx_mb} MB")
+
+        ensure_model(m, fraction=each)
+        done_mb += m.approx_mb
+    if fraction:
+        fraction(1.0, "Done")
+
+
+def _download(spec: ModelSpec, progress: ProgressCb | None, fraction: FractionCb | None) -> str:
     from huggingface_hub import snapshot_download
 
     target = os.path.join(data_dir(), "models", _folder_name(spec))
@@ -139,8 +188,10 @@ def ensure_model(spec: ModelSpec, progress: ProgressCb | None = None) -> str:
 
     def reporter():
         while not done.wait(0.5):
+            got = _dir_size(target)   # includes the partly downloaded files under .cache
+            if fraction:
+                fraction(got, expected)
             if progress:
-                got = _dir_size(target) + _dir_size(os.path.join(target, ".cache"))
                 pct = min(99, int(100 * got / max(expected, 1)))
                 progress(f"Downloading {spec.label.split(' (')[0]} model… {pct}% "
                          f"(about {spec.approx_mb} MB, first time only)")

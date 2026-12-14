@@ -15,7 +15,14 @@ and shows it in a caption bar that floats over your video, much like Windows Liv
 
 ## Install on Windows
 
-1. Run `LiveTranslateCaptions-Setup-1.0.2.exe`. No admin rights are needed.
+There are two downloads of the same app. Pick one:
+
+- **Small** (`LiveTranslateCaptions-Setup-1.0.3-Small.exe`): quick to download. The first time you open the app it downloads
+  the speech and translation models once, with a progress bar, then works offline.
+- **Full** (`LiveTranslateCaptions-Setup-1.0.3-Full.exe`): the models are inside, so it works offline from the first start.
+  Good for slow or paid internet at home, or for setting up several PCs from one download.
+
+1. Run the installer you picked. No admin rights are needed.
    Windows may show "Windows protected your PC" because the app isn't signed: click **More info**, then **Run anyway**.
 2. Open **Live Translate Captions** from the Start menu or the desktop.
 
@@ -28,7 +35,7 @@ There is also a portable zip: unzip it anywhere and run `LiveTranslateCaptions.e
 3. **Captions in:** the language you want to read.
 4. Press **Start live captions**, then play your video.
 
-The installer already contains the default speech model (*Base*) and the translation model, so the app works offline from the first start. Other speech models, and *Small* on a PC with an NVIDIA graphics card, are downloaded the first time you pick them.
+The Full installer already contains the default speech model (*Base*) and the translation model, so the app works offline from the first start. The Small installer downloads those two models the first time it opens. Other speech models, and *Small* on a PC with an NVIDIA graphics card, are downloaded the first time you pick them.
 
 The caption bar:
 - Drag it anywhere; drag the small corner ◢ to resize.

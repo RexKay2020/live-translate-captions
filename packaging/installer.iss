@@ -1,7 +1,13 @@
 ; Inno Setup script. Installs for the current user only (no admin rights needed).
 #define AppName "Live Translate Captions"
 #ifndef AppVersion
-  #define AppVersion "1.0.2"
+  #define AppVersion "1.0.3"
+#endif
+; Two downloads, one app:
+;   Full  - the speech and translation models are inside, works offline from the first start.
+;   Small - no models inside; the app downloads them once on first start, with a progress bar.
+#ifndef Edition
+  #define Edition "Full"
 #endif
 
 [Setup]
@@ -13,7 +19,7 @@ DefaultDirName={localappdata}\Programs\LiveTranslateCaptions
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=LiveTranslateCaptions-Setup-{#AppVersion}
+OutputBaseFilename=LiveTranslateCaptions-Setup-{#AppVersion}-{#Edition}
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\LiveTranslateCaptions.exe
 ; The bundled models are already compact (int8), so fast compression loses little.

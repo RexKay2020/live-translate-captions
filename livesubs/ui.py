@@ -254,6 +254,10 @@ class App(tk.Tk):
         self.overlay = CaptionOverlay(self, self.s)
         self.protocol("WM_DELETE_WINDOW", self._quit)
         self.after(40, self._poll)
+        self._dl_running = False
+        self._dl_max = 0.0
+        self._dl_shown = False
+        self.after(200, self._first_start_download)
         if smoketest:
             self.after(500, self._run_smoketest)
 
@@ -388,6 +392,18 @@ class App(tk.Tk):
         self.status = ttk.Label(root, text="Pick your languages, then press Start.", foreground="#333",
                                 wraplength=430)
         self.status.grid(row=r, column=0, columnspan=3, sticky="w", padx=10, pady=(6, 0))
+        r += 1
+        # first start of the small download: the models come down once, with a progress bar
+        self.dl_frame = ttk.Frame(root)
+        self.dl_frame.grid(row=r, column=0, columnspan=3, sticky="we", padx=10, pady=(6, 0))
+        self.dl_label = ttk.Label(self.dl_frame, text="", wraplength=430)
+        self.dl_label.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.dl_bar = ttk.Progressbar(self.dl_frame, maximum=1.0, length=330, mode="determinate")
+        self.dl_bar.grid(row=1, column=0, sticky="we", pady=(4, 0))
+        self.dl_retry = ttk.Button(self.dl_frame, text="Try again", command=self._first_start_download)
+        self.dl_retry.grid(row=1, column=1, padx=(8, 0), pady=(4, 0))
+        self.dl_frame.columnconfigure(0, weight=1)
+        self.dl_frame.grid_remove()
         r += 1
         ttk.Label(root, text=f"v{__version__} · models are saved in {data_dir()}", foreground="#888",
                   font=("Segoe UI", 8), wraplength=430).grid(row=r, column=0, columnspan=3, sticky="w",
@@ -787,6 +803,41 @@ class App(tk.Tk):
     def set_status(self, msg: str):
         self.status.configure(text=msg)
 
+    # ---------------------------------------------------------------- first start (small download)
+    def _first_start_download(self):
+        """The small installer has no models inside. Fetch them once, right away, with a progress bar,
+        so the first press of Start doesn't sit waiting. The full installer skips all of this."""
+        if self._dl_running:
+            return
+        from .models import download_models, missing_models
+
+        try:
+            todo = missing_models(self.s.compute_device)
+        except Exception:
+            log.exception("could not check models")
+            return
+        if not todo:
+            return
+        self._dl_running = True
+        self._dl_shown = True
+        total = sum(m.approx_mb for m in todo)
+        self.dl_frame.grid()
+        self.dl_retry.grid_remove()
+        self.dl_bar.configure(value=0)
+        self.dl_label.configure(text=f"First start: downloading the speech and translation models "
+                                     f"(about {total} MB, once only). After this the app works offline.")
+        self.set_status("Getting ready…")
+
+        def work():
+            try:
+                download_models(todo, fraction=lambda f, t: self.events.put(("dl_prog", (f, t))))
+                self.events.put(("dl_done", ""))
+            except Exception as e:
+                log.exception("first-start download failed")
+                self.events.put(("dl_done", "!" + str(e)))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _poll(self):
         try:
             while True:
@@ -808,6 +859,36 @@ class App(tk.Tk):
                                         f"(caption ready {cap.latency:.1f}s after the pause)")
                 elif kind == "status":
                     self.set_status(payload)
+                elif kind == "dl_prog":
+                    frac, label = payload
+                    self._dl_max = max(self._dl_max, frac)
+                    self.dl_bar.configure(value=frac)
+                    shot = (self.smoketest or {}).get("download_screenshot")
+                    if shot and frac >= 0.3 and not getattr(self, "_dl_shot_done", False):
+                        self._dl_shot_done = True
+                        self.update()
+                        try:
+                            from PIL import ImageGrab
+
+                            ImageGrab.grab().save(shot)
+                        except Exception as e:
+                            log.warning("download screenshot failed: %s", e)
+                    if not self._busy and self._mode is None:
+                        self.set_status(f"Downloading… {int(frac * 100)}%  ({label})")
+                elif kind == "dl_done":
+                    self._dl_running = False
+                    if payload.startswith("!"):
+                        self.dl_label.configure(text="Could not download the models. Check your internet "
+                                                     "connection, then press Try again.")
+                        self.dl_retry.grid()
+                        if not self._busy and self._mode is None:
+                            self.set_status(f"Download stopped: {payload[1:][:160]}")
+                    else:
+                        self.dl_bar.configure(value=1.0)
+                        self.dl_frame.grid_remove()
+                        if not self._busy and self._mode is None:
+                            self.set_status("Ready. Pick your languages, then press Start. "
+                                            "Everything now works offline.")
                 elif kind == "started":
                     self._busy = False
                     self.start_btn.configure(text="■  Stop")
@@ -950,6 +1031,8 @@ class App(tk.Tk):
                                                  "lang": c.source_lang, "latency": c.latency}
                                                 for c in self.transcript],
                                    "status": self.status.cget("text"),
+                                   "first_start_download": self._dl_shown,
+                                   "download_progress_max": round(self._dl_max, 3),
                                    "overlay_text": self.overlay.text.cget("text")}, f, ensure_ascii=False,
                                   indent=1)
                 self.engine.stop()
