@@ -567,7 +567,8 @@ class App(tk.Tk):
             got = len(self.transcript)
             done = self.engine.source is not None and getattr(self.engine.source, "finished", None) \
                 and self.engine.source.finished.is_set()
-            if (got >= int(st.get("min_captions", 1)) and done) or time.time() > deadline:
+            failed = self.status.cget("text").startswith("Could not start")
+            if (got >= int(st.get("min_captions", 1)) and done) or failed or time.time() > deadline:
                 self.update()
                 shot = st.get("screenshot")
                 if shot:

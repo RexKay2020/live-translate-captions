@@ -1,7 +1,7 @@
 ; Inno Setup script. Installs for the current user only (no admin rights needed).
 #define AppName "Live Translate Captions"
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 
 [Setup]

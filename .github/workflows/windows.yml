@@ -94,6 +94,17 @@ jobs:
           Get-Content results\gui_result.json
           exit $p.ExitCode
 
+      - name: First start from the app window on a clean PC (downloads the models itself)
+        shell: pwsh
+        run: |
+          $env:LTC_DATA_DIR = "$env:RUNNER_TEMP\fresh-user"
+          New-Item -ItemType Directory -Force $env:LTC_DATA_DIR | Out-Null
+          $p = Start-Process -FilePath dist\LiveTranslateCaptions\LiveTranslateCaptions.exe -ArgumentList '--gui-smoketest','clips\scene_es.wav','--target','en','--screenshot','results\first_start_screenshot.png','--out','results\first_start_result.json','--seconds','400' -PassThru -Wait
+          Get-Content "$env:LTC_DATA_DIR\app.log" -Tail 15
+          Get-Content results\first_start_result.json
+          Get-ChildItem "$env:LTC_DATA_DIR\models"
+          exit $p.ExitCode
+
       - name: Score results
         shell: pwsh
         run: |

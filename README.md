@@ -11,7 +11,7 @@ and shows it in a caption bar that floats over your video, much like Windows Liv
 
 ## Install on Windows
 
-1. Run `LiveTranslateCaptions-Setup-1.0.0.exe`. No admin rights are needed.
+1. Run `LiveTranslateCaptions-Setup-1.0.1.exe`. No admin rights are needed.
    Windows may show "Windows protected your PC" because the app isn't signed: click **More info**, then **Run anyway**.
 2. Open **Live Translate Captions** from the Start menu or the desktop.
 
