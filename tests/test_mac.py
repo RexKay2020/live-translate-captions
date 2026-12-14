@@ -55,27 +55,42 @@ def test_mac_lists_one_system_sound_entry(monkeypatch):
     assert any(d.name == "BlackHole 2ch" and d.kind == "microphone" for d in devs)
 
 
-def _fake_coremedia(planar_flag: bool, channels: int, data: np.ndarray, n: int):
-    asbd = types.SimpleNamespace(mFormatFlags=0x1 | (0x20 if planar_flag else 0), mChannelsPerFrame=channels)
-    return types.SimpleNamespace(
-        CMSampleBufferGetNumSamples=lambda sb: n,
-        CMSampleBufferGetDataBuffer=lambda sb: "bb",
-        CMBlockBufferGetDataLength=lambda bb: data.nbytes,
-        CMBlockBufferCopyDataBytes=lambda bb, off, ln, dst: (0, data.tobytes()),
-        CMSampleBufferGetFormatDescription=lambda sb: "fd",
-        CMAudioFormatDescriptionGetStreamBasicDescription=lambda fd: asbd,
-    )
+class _FakeCM:
+    def __init__(self, planar: bool, channels: int, data: np.ndarray, n: int):
+        self.planar, self.channels, self.data, self.n = planar, channels, data, n
+
+    def ptr(self, obj):
+        return 1
+
+    def num_samples(self, p):
+        return self.n
+
+    def data_buffer(self, p):
+        return 2
+
+    def copy_bytes(self, bb):
+        return self.data.tobytes()
+
+    def layout(self, p):
+        return self.planar, self.channels
 
 
-def test_sample_buffer_planar_and_interleaved(monkeypatch):
+def test_sample_buffer_planar_and_interleaved():
     from livesubs import maccapture
 
     left, right = np.full(4, 0.5, np.float32), np.full(4, -0.1, np.float32)
-    monkeypatch.setitem(sys.modules, "CoreMedia", _fake_coremedia(True, 2, np.concatenate([left, right]), 4))
-    assert np.allclose(maccapture.sample_buffer_to_mono("sb"), 0.2)
+    cm = _FakeCM(True, 2, np.concatenate([left, right]), 4)
+    assert np.allclose(maccapture.sample_buffer_to_mono("sb", cm), 0.2)
     inter = np.column_stack([left, right]).reshape(-1)
-    monkeypatch.setitem(sys.modules, "CoreMedia", _fake_coremedia(False, 2, inter, 4))
-    assert np.allclose(maccapture.sample_buffer_to_mono("sb"), 0.2)
+    assert np.allclose(maccapture.sample_buffer_to_mono("sb", _FakeCM(False, 2, inter, 4)), 0.2)
+
+
+def test_coremedia_struct_size():
+    import ctypes
+
+    from livesubs import maccapture
+
+    assert ctypes.sizeof(maccapture._ASBD) == 40   # AudioStreamBasicDescription
 
 
 def test_capture_not_supported_off_mac():

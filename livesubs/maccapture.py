@@ -11,6 +11,7 @@ at one frame a second, and those frames are thrown away.
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import platform
 import sys
@@ -83,35 +84,96 @@ def _wait(fn, what: str, timeout: float = 10.0):
     return box
 
 
-def _plane_layout(sbuf) -> tuple[bool, int]:
-    """(non_interleaved, channels) from the sample buffer's format, defaulting to SCK's float planar stereo."""
-    try:
-        import CoreMedia as CM
-
-        fd = CM.CMSampleBufferGetFormatDescription(sbuf)
-        asbd = CM.CMAudioFormatDescriptionGetStreamBasicDescription(fd)
-        if asbd is not None:
-            asbd = asbd[0] if isinstance(asbd, (list, tuple)) else asbd
-            flags = int(asbd.mFormatFlags)
-            return bool(flags & 0x20), int(asbd.mChannelsPerFrame) or CHANNELS
-    except Exception:
-        pass
-    return True, CHANNELS
+class _ASBD(ctypes.Structure):
+    _fields_ = [("mSampleRate", ctypes.c_double), ("mFormatID", ctypes.c_uint32),
+                ("mFormatFlags", ctypes.c_uint32), ("mBytesPerPacket", ctypes.c_uint32),
+                ("mFramesPerPacket", ctypes.c_uint32), ("mBytesPerFrame", ctypes.c_uint32),
+                ("mChannelsPerFrame", ctypes.c_uint32), ("mBitsPerChannel", ctypes.c_uint32),
+                ("mReserved", ctypes.c_uint32)]
 
 
-def sample_buffer_to_mono(sbuf) -> np.ndarray:
+class CoreMediaC:
+    """The few CoreMedia calls we need, straight from Apple's framework via ctypes.
+
+    PyObjC's own CoreMedia module needs Swift libraries that a packaged app can't
+    always find (Intel Macs), and these plain C functions are all we use.
+    """
+
+    PATH = "/System/Library/Frameworks/CoreMedia.framework/CoreMedia"
+
+    def __init__(self):
+        lib = ctypes.CDLL(self.PATH)
+        vp = ctypes.c_void_p
+
+        def fn(name, res, *args):
+            f = getattr(lib, name)
+            f.restype = res
+            f.argtypes = list(args)
+            return f
+
+        self._num = fn("CMSampleBufferGetNumSamples", ctypes.c_long, vp)
+        self._data = fn("CMSampleBufferGetDataBuffer", vp, vp)
+        self._len = fn("CMBlockBufferGetDataLength", ctypes.c_size_t, vp)
+        self._copy = fn("CMBlockBufferCopyDataBytes", ctypes.c_int32, vp, ctypes.c_size_t, ctypes.c_size_t, vp)
+        self._fmt = fn("CMSampleBufferGetFormatDescription", vp, vp)
+        self._asbd = fn("CMAudioFormatDescriptionGetStreamBasicDescription", ctypes.POINTER(_ASBD), vp)
+
+    @staticmethod
+    def ptr(obj) -> int:
+        """The raw CMSampleBufferRef behind PyObjC's proxy."""
+        if isinstance(obj, int):
+            return obj
+        try:
+            return int(obj.__c_void_p__().value)
+        except Exception:
+            import objc
+
+            return int(objc.pyobjc_id(obj))
+
+    def num_samples(self, p) -> int:
+        return int(self._num(p))
+
+    def data_buffer(self, p):
+        return self._data(p)
+
+    def copy_bytes(self, bb) -> bytes:
+        n = int(self._len(bb))
+        buf = ctypes.create_string_buffer(n)
+        status = self._copy(bb, 0, n, buf)
+        if status != 0:
+            raise OSError(f"CoreMedia could not copy the sound (error {status})")
+        return buf.raw
+
+    def layout(self, p) -> tuple[bool, int]:
+        """(non_interleaved, channels), defaulting to ScreenCaptureKit's float planar stereo."""
+        fd = self._fmt(p)
+        if fd:
+            a = self._asbd(fd)
+            if a:
+                return bool(a.contents.mFormatFlags & 0x20), int(a.contents.mChannelsPerFrame) or CHANNELS
+        return True, CHANNELS
+
+
+_CM: CoreMediaC | None = None
+
+
+def _coremedia() -> CoreMediaC:
+    global _CM
+    if _CM is None:
+        _CM = CoreMediaC()
+    return _CM
+
+
+def sample_buffer_to_mono(sbuf, cm=None) -> np.ndarray:
     """Float32 mono samples from a CMSampleBuffer of ScreenCaptureKit audio."""
-    import CoreMedia as CM
-
-    n = int(CM.CMSampleBufferGetNumSamples(sbuf))
-    bb = CM.CMSampleBufferGetDataBuffer(sbuf)
-    if not n or bb is None:
+    cm = cm or _coremedia()
+    p = cm.ptr(sbuf)
+    n = cm.num_samples(p)
+    bb = cm.data_buffer(p)
+    if not n or not bb:
         return np.zeros(0, np.float32)
-    length = int(CM.CMBlockBufferGetDataLength(bb))
-    res = CM.CMBlockBufferCopyDataBytes(bb, 0, length, None)
-    data = res[1] if isinstance(res, tuple) else res
-    a = np.frombuffer(bytes(data), dtype=np.float32)
-    planar, ch = _plane_layout(sbuf)
+    a = np.frombuffer(cm.copy_bytes(bb), dtype=np.float32)
+    planar, ch = cm.layout(p)
     ch = max(1, min(ch, len(a) // n if n else 1))
     a = a[: n * ch]
     if ch == 1:

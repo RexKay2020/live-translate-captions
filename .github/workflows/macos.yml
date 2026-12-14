@@ -92,7 +92,6 @@ jobs:
         run: |
           python packaging/make_icon.py packaging/icon.icns
           pyinstaller --noconfirm --clean --distpath dist --workpath build packaging/ltc_mac.spec
-          packaging/fix_mac_swift_rpath.sh "$APP"
           ls -la "$APP/Contents/MacOS" | head
           file "$CLI"
           codesign --verify --deep --strict --verbose=2 "$APP"
