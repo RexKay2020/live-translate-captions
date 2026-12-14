@@ -1,0 +1,47 @@
+name: Put the Mac downloads beside the Windows ones
+
+# Run by hand once a Mac build and a Windows build of the same version are both good:
+# copies the Mac disk images and reports from the Mac release into the Windows release.
+on:
+  workflow_dispatch:
+    inputs:
+      mac_tag:
+        description: "Mac release tag (for example mac-build-5)"
+        required: true
+      windows_tag:
+        description: "Windows release tag (for example build-18)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Copy the Mac files
+        run: |
+          set -euo pipefail
+          mkdir mac && cd mac
+          gh release download "${{ inputs.mac_tag }}" --pattern "*.dmg" --pattern "REPORT-Mac-*.md" --pattern "*-AppleSilicon.png" --pattern "*-Intel.png"
+          ls -la
+          gh release upload "${{ inputs.windows_tag }}" ./* --clobber
+      - name: Add Mac notes to the release
+        run: |
+          set -euo pipefail
+          body=$(gh release view "${{ inputs.windows_tag }}" --json body --jq .body)
+          case "$body" in *"## Mac"*) exit 0;; esac
+          cat > notes.md <<'NOTES'
+
+          ## Mac
+          - **Apple silicon (M1 and newer):** `...-Mac-AppleSilicon-Small.dmg` (downloads the speech models on first start) or `...-Mac-AppleSilicon-Full.dmg` (models inside, works offline).
+          - **Intel Macs:** the `...-Mac-Intel-...dmg` files.
+          - Needs macOS 13 or newer to caption the Mac's own sound (macOS 12 works with the free BlackHole driver).
+          - The app isn't notarised by Apple, so the first time: open it, then System Settings > Privacy & Security > Open Anyway (on macOS 14 and older: Control-click the app > Open). The disk image has a "How to open the first time" guide.
+          NOTES
+          sed -i 's/^          //' notes.md
+          { printf '%s\n' "$body"; cat notes.md; } > body.md
+          gh release edit "${{ inputs.windows_tag }}" --notes-file body.md
