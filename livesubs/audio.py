@@ -94,15 +94,22 @@ def _sc():
     return sc
 
 
+IS_MAC = sys.platform == "darwin"
+MAC_SYSTEM_ID = "mac-system-sound"
+
+
 def list_devices() -> list[DeviceInfo]:
     out: list[DeviceInfo] = []
+    if IS_MAC:
+        # macOS has no per-speaker loopback: one entry records every app's sound (ScreenCaptureKit).
+        out.append(DeviceInfo(id=MAC_SYSTEM_ID, name="All sound on this Mac (what you hear)", kind="loopback"))
     try:
         sc = _sc()
     except Exception as e:  # pragma: no cover - depends on host audio stack
         log.warning("Audio backend unavailable: %s", e)
         return out
     try:
-        for spk in sc.all_speakers():
+        for spk in ([] if IS_MAC else sc.all_speakers()):
             out.append(DeviceInfo(id=str(spk.id), name=f"{spk.name} (what you hear)", kind="loopback"))
     except Exception as e:  # pragma: no cover
         log.warning("Could not list speakers: %s", e)
@@ -147,9 +154,16 @@ _AUDIO_ERRORS = {
     "0x88890004": "the sound device was unplugged or switched off. Pick another device and press Start again.",
 }
 
+_MAC_MIC_HELP = ("macOS is blocking the microphone. Open System Settings > Privacy & Security > Microphone, "
+                 "turn on Live Translate Captions, then quit the app and open it again.")
+
 
 def friendly_audio_error(e: Exception) -> str:
     text = str(e)
+    if IS_MAC and isinstance(e, PermissionError):
+        return text
+    if IS_MAC and ("microphone" in text.lower() and ("denied" in text.lower() or "permission" in text.lower())):
+        return _MAC_MIC_HELP
     for code, msg in _AUDIO_ERRORS.items():
         if code in text.lower():
             return f"{msg} ({code})"
@@ -218,6 +232,7 @@ class SoundcardSource(AudioSource):
         self.capture_rate = capture_rate
         self.block = int(capture_rate * block_seconds)
         self.name = kind
+        self.excludes_self = False
 
     def _open(self):
         sc = _sc()
@@ -232,6 +247,9 @@ class SoundcardSource(AudioSource):
         return sc.default_microphone()
 
     def _run(self, callback: ChunkCallback):
+        if IS_MAC and self.kind == "loopback":
+            self._run_mac(callback)
+            return
         _sc()          # import first (see preload_soundcard), then join COM on this thread
         _com_init()
         dev = self._open()
@@ -250,6 +268,18 @@ class SoundcardSource(AudioSource):
                     next_log += 10.0
 
 
+    def _run_mac(self, callback: ChunkCallback):
+        """Every app's sound on a Mac, our own left out (ScreenCaptureKit, macOS 13+)."""
+        from . import maccapture
+
+        if not maccapture.supported():
+            raise OSError("Hearing the Mac's own sound needs macOS 13 (Ventura) or newer. On older Macs, "
+                          "install the free BlackHole sound driver, send your sound to it, and pick "
+                          "\"BlackHole 2ch\" under Microphone.")
+        self.excludes_self = True
+        maccapture.run_capture(self._stop, lambda c: self._deliver(callback, c), Resampler)
+
+
 class OthersLoopbackSource(SoundcardSource):
     """System audio from every app except this one (so a voice-over isn't heard back).
 
@@ -266,6 +296,9 @@ class OthersLoopbackSource(SoundcardSource):
     def _run(self, callback: ChunkCallback):
         from . import procloop
 
+        if IS_MAC:
+            super()._run(callback)   # the Mac capture always leaves our own sound out
+            return
         if procloop.supported() and not self.device_id:
             _com_init()
             try:

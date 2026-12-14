@@ -17,9 +17,9 @@ and shows it in a caption bar that floats over your video, much like Windows Liv
 
 There are two downloads of the same app. Pick one:
 
-- **Small** (`LiveTranslateCaptions-Setup-1.0.3-Small.exe`): quick to download. The first time you open the app it downloads
+- **Small** (`LiveTranslateCaptions-Setup-1.0.4-Small.exe`): quick to download. The first time you open the app it downloads
   the speech and translation models once, with a progress bar, then works offline.
-- **Full** (`LiveTranslateCaptions-Setup-1.0.3-Full.exe`): the models are inside, so it works offline from the first start.
+- **Full** (`LiveTranslateCaptions-Setup-1.0.4-Full.exe`): the models are inside, so it works offline from the first start.
   Good for slow or paid internet at home, or for setting up several PCs from one download.
 
 1. Run the installer you picked. No admin rights are needed.

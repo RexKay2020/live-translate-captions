@@ -31,6 +31,10 @@ Windows voices
   Voices installed with Windows are used through the Windows speech API under
   the Windows licence. They are not included with this app.
 
+Mac voices
+  Voices that come with macOS are used through macOS's own "say" command under
+  the macOS licence. They are not included with this app.
+
 LIBRARIES
 ---------
 uroman (Ulf Hermjakob, USC Information Sciences Institute)
@@ -50,10 +54,11 @@ PyAV - BSD-3-Clause; includes FFmpeg libraries under the LGPL 2.1 or later
 langdetect (Nakatani Shuyo, Michal Danilak) - Apache-2.0
 python-docx (Steve Canny) - MIT
 lxml - BSD-3-Clause; includes libxml2 and libxslt (MIT)
-comtypes - MIT
+comtypes - MIT (Windows version)
+PyObjC (Ronald Oussoren) - MIT (Mac version)
 Pillow - MIT-CMU (HPND)
 Python and Tkinter (Python Software Foundation) - PSF License
-Inno Setup (installer, Jordan Russell) - Inno Setup licence
+Inno Setup (Windows installer, Jordan Russell) - Inno Setup licence
 
 TEST DATA (not shipped)
 -----------------------

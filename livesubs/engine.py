@@ -100,7 +100,7 @@ class Engine:
         self.source = make_source(source_kind, device_id=device_id or None, path=path, speed=speed)
         if self.player is not None and source_kind != "file":
             src, player = self.source, self.player
-            # Microphones always hear the speakers; loopback only when Windows can't leave us out.
+            # Microphones always hear the speakers; loopback only when the system can't leave us out.
             self.pipeline.mute = lambda: player.busy() and not getattr(src, "excludes_self", False)
         self.pipeline.start()
         self.source.start(self.pipeline.push_audio, on_error=self.on_status)

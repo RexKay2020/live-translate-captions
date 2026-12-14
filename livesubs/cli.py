@@ -247,7 +247,8 @@ def cmd_list_voices(args, out: _Out) -> int:
         c = tts.choose(code, args.voice)
         rows.append({"code": code, "name": name, "voice": c[0] if c else None,
                      "downloaded": bool(c and c[0] == "mms" and find_voice(c[1]))})
-    out.write({"event": "voices", "windows": tts.windows_voices(), "languages": rows,
+    out.write({"event": "voices", "windows": tts.windows_voices(), "system": tts.windows_voices(),
+               "platform": sys.platform, "languages": rows,
                "with_voice": sum(1 for r in rows if r["voice"])})
     return 0
 
@@ -343,7 +344,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--speak", metavar="TEXT", help="translate TEXT into --target and read it aloud")
     p.add_argument("--wav-out", help="save the speech from --speak to this .wav")
     p.add_argument("--play", action="store_true", help="play the speech from --speak on the speakers")
-    p.add_argument("--voice", default="auto", choices=["auto", "offline", "windows"])
+    p.add_argument("--voice", default="auto", choices=["auto", "offline", "windows", "system", "mac"],
+                   help="auto | offline (Meta MMS) | system (the computer's own voices; windows and mac mean the same)")
     p.add_argument("--speech-rate", type=float, default=1.0, help="speaking speed (1 = normal)")
     p.add_argument("--speech-device", default=None, help="speaker id to talk on (default speaker)")
     p.add_argument("--speak-captions", action="store_true", help="read the captions aloud (voice-over)")

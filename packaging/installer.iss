@@ -1,7 +1,7 @@
 ; Inno Setup script. Installs for the current user only (no admin rights needed).
 #define AppName "Live Translate Captions"
 #ifndef AppVersion
-  #define AppVersion "1.0.3"
+  #define AppVersion "1.0.4"
 #endif
 ; Two downloads, one app:
 ;   Full  - the speech and translation models are inside, works offline from the first start.

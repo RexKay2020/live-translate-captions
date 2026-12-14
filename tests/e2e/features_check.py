@@ -82,7 +82,7 @@ def check_tts(exe, res):
     record("Text to speech", "languages with a voice", rc == 0 and v.get("with_voice", 0) >= 75,
            f"{v.get('with_voice')} of {len(v.get('languages', []))} caption languages; "
            f"no voice yet for: {', '.join(missing)}; "
-           f"Windows voices here: {', '.join(n for _, n, _ in v.get('windows', [])) or 'none'}")
+           f"system voices here: {len(v.get('system', v.get('windows', [])))}")
     for code, name in TTS_LANGS:
         wav = os.path.join(res, f"tts_{code.lower()}.wav")
         rc, ev = run(exe, ["--speak", SENTENCE, "--source", "en", "--target", code, "--voice", "offline",
@@ -98,13 +98,24 @@ def check_tts(exe, res):
             detail += f"; heard back: \"{got[:70]}\" (match {score:.2f})"
             ok = score >= 0.4
         record("Text to speech", f"{name} offline voice", ok, detail)
-    wav = os.path.join(res, "tts_windows_en.wav")
-    rc, ev = run(exe, ["--speak", SENTENCE, "--source", "en", "--target", "en", "--voice", "windows",
-                       "--wav-out", wav], os.path.join(res, "tts_windows.jsonl"))
-    sp = last(ev, "speech")
-    ok = rc == 0 and os.path.exists(wav) and wav_info(wav)[0] > 1.5
-    record("Text to speech", "Windows voice (English)", ok, f"{sp.get('voice')}, {sp.get('seconds')}s",
-           required=False)
+    kind = "Mac voice" if sys.platform == "darwin" else "Windows voice"
+    names = ", ".join(n for _, n, _ in v.get("system", v.get("windows", []))[:12]) or "none"
+    for code, name, by_ear in (("en", "English", False), ("it", "Italian", True)):
+        # Italian has no MMS voice, so this shows the computer's own voices filling the gap.
+        wav = os.path.join(res, f"tts_system_{code}.wav")
+        rc, ev = run(exe, ["--speak", SENTENCE, "--source", "en", "--target", code, "--voice", "system",
+                           "--wav-out", wav], os.path.join(res, f"tts_system_{code}.jsonl"))
+        sp = last(ev, "speech")
+        ok = rc == 0 and os.path.exists(wav) and wav_info(wav)[0] > 1.5
+        detail = f"{sp.get('voice')}, {sp.get('seconds')}s"
+        if ok and by_ear:
+            got = heard(exe, res, wav, code)
+            score = chrf(got, sp.get("text", ""))
+            detail += f"; heard back: \"{got[:60]}\" (match {score:.2f})"
+            ok = score >= 0.4
+        if code == "en":
+            detail += f"; voices on this computer include: {names}"
+        record("Text to speech", f"{kind} ({name})", ok, detail, required=False)
 
 
 def make_docs(folder):
@@ -266,13 +277,17 @@ def main() -> int:
     ap.add_argument("--clips", required=True)
     ap.add_argument("--results", required=True)
     ap.add_argument("--live", action="store_true", help="only the live sound-card checks")
+    ap.add_argument("--only", default="", help="comma list of checks to run: tts,documents,conversation,voiceover")
     a = ap.parse_args()
     os.makedirs(a.results, exist_ok=True)
     checks = ((("live", lambda: check_live(a.exe, a.results, a.clips)),) if a.live else (("tts", lambda: check_tts(a.exe, a.results)),
                      ("documents", lambda: check_documents(a.exe, a.results)),
                      ("conversation", lambda: check_conversation(a.exe, a.results, a.clips)),
                      ("voiceover", lambda: check_voiceover(a.exe, a.results, a.clips))))
+    only = {x.strip() for x in a.only.split(",") if x.strip()}
     for name, fn in checks:
+        if only and name not in only:
+            continue
         try:
             fn()
         except Exception as e:
@@ -280,7 +295,7 @@ def main() -> int:
 
             traceback.print_exc()
             record(name, "ran", False, f"crashed: {e}")
-    lines = ["## New features (1.0.2)", "", "| Feature | Check | Result |", "|---|---|---|"]
+    lines = ["## Speech, documents, conversation and voice-over", "", "| Feature | Check | Result |", "|---|---|---|"]
     lines += [f"| {f} | {c} | {r.replace('|', '/')} |" for f, c, r, _ in rows]
     lines += ["", f"**{len(rows) - len(failed)} of {len(rows)} checks passed.**" if not failed
               else f"**Failed:** {', '.join(failed)}", ""]

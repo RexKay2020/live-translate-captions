@@ -7,3 +7,4 @@ results/
 ltcdata/
 packaging/icon.ico
 .pytest_cache/
+packaging/icon.icns

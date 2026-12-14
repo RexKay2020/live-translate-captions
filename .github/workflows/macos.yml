@@ -1,0 +1,272 @@
+name: Mac build and test
+
+on:
+  push:
+    branches: [main, mac]
+    paths-ignore:
+      - "packaging/installer.iss"
+      - ".github/workflows/windows.yml"
+      - "livesubs/procloop.py"
+      - "docs/**"
+  workflow_dispatch:
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15          # Apple silicon (M1)
+            chip: AppleSilicon
+            full: true
+          - runner: macos-15-intel    # Intel
+            chip: Intel
+            full: false
+    runs-on: ${{ matrix.runner }}
+    name: Mac (${{ matrix.chip }})
+    permissions:
+      contents: write
+    timeout-minutes: 150
+    env:
+      LTC_DATA_DIR: ${{ github.workspace }}/ltcdata
+      APP: dist/Live Translate Captions.app
+      CLI: dist/Live Translate Captions.app/Contents/MacOS/ltc-cli
+      GUI: dist/Live Translate Captions.app/Contents/MacOS/LiveTranslateCaptions
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: About this Mac
+        run: |
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string; sysctl -n hw.ncpu
+          python -c "import platform, tkinter; print(platform.machine(), 'Tk', tkinter.TkVersion)"
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+
+      - name: Unit tests (on macOS)
+        run: python -m pytest -q tests --ignore=tests/e2e
+
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: ltcdata/models
+          key: mac-models-base-small-nllb600m-v1
+
+      - name: Download speech + translation models
+        run: |
+          python -m livesubs --download-models --model base
+          if [ "${{ matrix.full }}" = "true" ]; then python -m livesubs --download-models --model small; fi
+
+      - name: Cache test clips
+        uses: actions/cache@v4
+        with:
+          path: clips
+          key: mac-fleurs-clips-v3
+
+      - name: Fetch real foreign-language speech (FLEURS)
+        run: python tests/e2e/fetch_fleurs.py --out clips --langs es,fr,ja,de,en
+
+      - name: Sound setup (BlackHole sound driver as the output, VLC player)
+        continue-on-error: true
+        run: |
+          brew install --cask blackhole-2ch || true
+          brew install switchaudio-osx || true
+          brew install --cask vlc || true
+          sudo killall coreaudiod || true
+          sleep 5
+          SwitchAudioSource -a -t output || true
+          SwitchAudioSource -s "BlackHole 2ch" -t output || true
+          SwitchAudioSource -s "BlackHole 2ch" -t system || true
+          echo "output now: $(SwitchAudioSource -c -t output)"
+          ls /Applications | grep -i vlc || true
+
+      - name: Build the Mac app (PyInstaller)
+        run: |
+          python packaging/make_icon.py packaging/icon.icns
+          pyinstaller --noconfirm --clean --distpath dist --workpath build packaging/ltc_mac.spec
+          ls -la "$APP/Contents/MacOS" | head
+          file "$CLI"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          du -sh "$APP"
+
+      - name: Smoke test packaged app
+        run: |
+          "$CLI" --version
+          "$CLI" --list-devices
+          "$CLI" --list-voices | python -c "import sys, json; v=json.loads(sys.stdin.read().splitlines()[-1]); print(v['with_voice'], 'languages with a voice;', len(v['system']), 'Mac voices')"
+
+      - name: End-to-end with the packaged app (real time, real speech)
+        run: |
+          if [ "${{ matrix.full }}" = "true" ]; then
+            runs="es:en,es:en+nllb,ja:en,ja:en+nllb,es:fr,fr:ja,de:sw,es:en@small,ja:en@small+nllb"
+          else
+            runs="es:en,ja:en+nllb,es:fr,de:sw"
+          fi
+          python tests/e2e/run_e2e.py --exe "$CLI" --clips clips --results results --runs "$runs"
+
+      - name: Speech, documents, conversation and voice-over with the packaged app
+        id: features
+        continue-on-error: true
+        run: |
+          if [ "${{ matrix.full }}" = "true" ]; then only=""; else only="documents,conversation"; fi
+          python tests/e2e/features_check.py --exe "$CLI" --clips clips --results results --only "$only"
+
+      - name: Live Mac sound (a real player plays Spanish; the app captions it, reads it aloud, BlackHole route)
+        id: live
+        continue-on-error: true
+        run: python tests/e2e/mac_live_check.py --exe "$CLI" --clips clips --results results
+
+      - name: GUI test (caption bar on screen, screenshot)
+        id: gui
+        continue-on-error: true
+        run: |
+          code=0
+          "$GUI" --gui-smoketest clips/scene_fr.wav --target en --screenshot results/gui_screenshot.png --out results/gui_result.json --seconds 150 || code=$?
+          cat results/gui_result.json
+          exit $code
+
+      - name: GUI over a playing film (VLC plays, the caption bar floats on top)
+        if: matrix.full
+        continue-on-error: true
+        run: |
+          VLC=/Applications/VLC.app/Contents/MacOS/VLC
+          ( sleep 12; "$VLC" --intf macosx --play-and-exit clips/scene_es.wav >/dev/null 2>&1 ) &
+          code=0
+          "$GUI" --gui-smoketest system --target en --screenshot results/gui_over_vlc.png --out results/gui_over_vlc.json --seconds 120 || code=$?
+          cat results/gui_over_vlc.json
+          exit $code
+
+      - name: Build the small download (no models inside)
+        run: |
+          test ! -e "$APP/Contents/Resources/models" || { echo "small build must not hold models"; exit 1; }
+          v=$(python -c "import livesubs; print(livesubs.__version__)")
+          echo "VERSION=$v" >> $GITHUB_ENV
+          packaging/make_dmg.sh "$APP" "dist/LiveTranslateCaptions-$v-Mac-${{ matrix.chip }}-Small.dmg"
+
+      - name: First start of the small download on a clean Mac (downloads the models with a progress bar)
+        run: |
+          dmg="dist/LiveTranslateCaptions-$VERSION-Mac-${{ matrix.chip }}-Small.dmg"
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          ls -la "$mnt"
+          inst="$RUNNER_TEMP/Applications"
+          mkdir -p "$inst"
+          ditto "$mnt/Live Translate Captions.app" "$inst/Live Translate Captions.app"
+          hdiutil detach "$mnt"
+          gui="$inst/Live Translate Captions.app/Contents/MacOS/LiveTranslateCaptions"
+          export LTC_DATA_DIR="$RUNNER_TEMP/fresh-user"
+          mkdir -p "$LTC_DATA_DIR"
+          code=0
+          "$gui" --gui-smoketest clips/scene_es.wav --target fr --screenshot results/first_start_screenshot.png --download-screenshot results/first_start_download.png --out results/first_start_result.json --seconds 900 || code=$?
+          tail -15 "$LTC_DATA_DIR/app.log" || true
+          ls "$LTC_DATA_DIR/models" || true
+          python - <<'EOF' || code=1
+          import json, os, sys
+          r = json.load(open("results/first_start_result.json", encoding="utf-8"))
+          print(f"Captions: {len(r['captions'])}; download bar shown: {r['first_start_download']}; bar reached: {r['download_progress_max']}")
+          ok = r["first_start_download"] and r["download_progress_max"] >= 0.9 and os.path.exists("results/first_start_download.png")
+          sys.exit(0 if ok else 1)
+          EOF
+          # second start: everything is local now, so no download bar and it works with no internet
+          export HF_HUB_OFFLINE=1
+          "$gui" --gui-smoketest clips/scene_fr.wav --target en --out results/second_start_result.json --seconds 300 || code=$?
+          python - <<'EOF' || code=1
+          import json, sys
+          r = json.load(open("results/second_start_result.json", encoding="utf-8"))
+          print(f"Second start offline: {len(r['captions'])} captions; download bar shown: {r['first_start_download']}")
+          sys.exit(0 if r["captions"] and not r["first_start_download"] else 1)
+          EOF
+          exit $code
+
+      - name: What Gatekeeper says about the unsigned app (as if downloaded from the internet)
+        continue-on-error: true
+        run: |
+          inst="$RUNNER_TEMP/Applications/Live Translate Captions.app"
+          xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;" "$inst"
+          spctl --assess --type execute -vv "$inst" 2>&1 | tee results/gatekeeper.txt || true
+          codesign -dv "$inst" 2>&1 | tee -a results/gatekeeper.txt || true
+          (syspolicy_check distribution "$inst" 2>&1 || true) | tail -20 | tee -a results/gatekeeper.txt
+
+      - name: Score results
+        run: |
+          code=0
+          python tests/e2e/evaluate.py --results results --clips clips --report results/REPORT.md || code=$?
+          {
+            echo ""
+            echo "# Mac (${{ matrix.chip }}), $(sw_vers -productName) $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string)"
+            echo ""
+            if [ -f results/FEATURES.md ]; then cat results/FEATURES.md; fi
+            if [ -f results/FEATURES_MAC_LIVE.md ]; then
+              echo ""; echo "| Feature | Check | Result |"; echo "|---|---|---|"; cat results/FEATURES_MAC_LIVE.md
+            fi
+            for f in gui_result first_start_result second_start_result gui_over_vlc; do
+              if [ -f results/$f.json ]; then
+                python -c "import json; r=json.load(open('results/$f.json')); print(f'- $f: {len(r[\"captions\"])} captions; download bar shown: {r[\"first_start_download\"]}; e.g. {r[\"overlay_text\"][:80]!r}')"
+              fi
+            done
+            if [ -f results/gatekeeper.txt ]; then echo ""; echo "Gatekeeper:"; echo '```'; cat results/gatekeeper.txt; echo '```'; fi
+          } >> results/REPORT.md
+          if [ "${{ steps.features.outcome }}" != "success" ]; then echo "Feature checks failed"; code=1; fi
+          if [ "${{ steps.live.outcome }}" != "success" ]; then echo "Live Mac sound checks failed"; code=1; fi
+          if [ "${{ steps.gui.outcome }}" != "success" ]; then echo "GUI check failed"; code=1; fi
+          cat results/REPORT.md
+          exit $code
+
+      - name: Build the full download (models inside, works offline from the first start)
+        run: |
+          dst="$APP/Contents/Resources/models"
+          mkdir -p "$dst"
+          for m in Systran--faster-whisper-base JustFrederik--nllb-200-distilled-600M-ct2-int8; do
+            rsync -a --exclude .cache "ltcdata/models/$m/" "$dst/$m/"
+            test -f "$dst/$m/model.bin"
+          done
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          du -sh "$APP"
+          packaging/make_dmg.sh "$APP" "dist/LiveTranslateCaptions-$VERSION-Mac-${{ matrix.chip }}-Full.dmg"
+
+      - name: Test the full download (install, run with no internet, as a brand-new user)
+        run: |
+          dmg="dist/LiveTranslateCaptions-$VERSION-Mac-${{ matrix.chip }}-Full.dmg"
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          inst="$RUNNER_TEMP/Full"
+          rm -rf "$inst"; mkdir -p "$inst"
+          ditto "$mnt/Live Translate Captions.app" "$inst/Live Translate Captions.app"
+          hdiutil detach "$mnt"
+          ls -la dist/*.dmg
+          export LTC_DATA_DIR="$RUNNER_TEMP/installed-user"
+          export HF_HUB_OFFLINE=1
+          "$inst/Live Translate Captions.app/Contents/MacOS/ltc-cli" --file clips/scene_es.wav --target fr --speed 0 --out results/installed_es_to_fr.jsonl > /dev/null
+          tail -3 results/installed_es_to_fr.jsonl
+          python -c "import json; s=json.loads(open('results/installed_es_to_fr.jsonl').read().splitlines()[-1]); assert s['captions'] >= 5, s"
+          test ! -d "$LTC_DATA_DIR/models/Systran--faster-whisper-base" || { echo "models were downloaded instead of used from the app"; exit 1; }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-test-results-${{ matrix.chip }}
+          path: |
+            results
+            ltcdata/app.log
+
+      - name: Publish the Mac downloads to a private release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="mac-build-${{ github.run_number }}"
+          cp results/REPORT.md "results/REPORT-Mac-${{ matrix.chip }}.md"
+          files=(dist/*.dmg "results/REPORT-Mac-${{ matrix.chip }}.md")
+          for f in gui_screenshot gui_over_vlc first_start_download; do
+            if [ -f results/$f.png ]; then cp results/$f.png "results/$f-${{ matrix.chip }}.png"; files+=("results/$f-${{ matrix.chip }}.png"); fi
+          done
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "Mac build ${{ github.run_number }}" --notes "Automatic Mac test build from commit ${{ github.sha }}." --prerelease --target ${{ github.sha }} || true
+          gh release upload "$tag" "${files[@]}" --clobber

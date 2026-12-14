@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from dataclasses import asdict, dataclass, fields
 
 from .models import data_dir
@@ -25,7 +26,7 @@ class Settings:
     lock_language: bool = True
     whisper_direct_english: bool = True   # English captions: Whisper translates (faster)
     font_size: int = 26
-    font_family: str = "Segoe UI"
+    font_family: str = "Helvetica Neue" if sys.platform == "darwin" else "Segoe UI"
     text_color: str = "#FFFFFF"
     bg_opacity: float = 0.78
     lines: int = 2
@@ -35,7 +36,7 @@ class Settings:
     overlay_w: int = 1000
     overlay_h: int = 150
     speak_captions: bool = False          # read the captions aloud (voice-over)
-    voice_engine: str = "auto"            # auto | offline | windows
+    voice_engine: str = "auto"            # auto | offline | windows (= the computer's own voices)
     speech_rate: float = 1.0
     speech_device: str = ""               # speaker for the voice; empty = default
     pair_a: str = "eng_Latn"              # conversation: person A's language

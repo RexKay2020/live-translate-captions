@@ -7,9 +7,10 @@ Two kinds of voice:
   Hausa included. Each voice is downloaded once (about 110 MB) the first time
   it is used, from the ONNX conversion at
   huggingface.co/willwade/mms-tts-multilingual-models-onnx.
-* **Windows voices** (SAPI) that come with Windows or its language packs. They
-  need no download and fill in languages MMS doesn't have (Italian, Japanese,
-  Chinese...) when the PC has such a voice installed.
+* **System voices**: on Windows the SAPI voices that come with Windows or its
+  language packs, on a Mac the voices of macOS's own ``say``. They need no
+  download and fill in languages MMS doesn't have (Italian, Japanese,
+  Chinese...) when the computer has such a voice installed.
 """
 
 from __future__ import annotations
@@ -276,6 +277,101 @@ class WindowsVoices:
         return np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0, 22050
 
 
+# --------------------------------------------------------------------------- Mac voices
+_SAY_LINE = None
+
+
+def _say_locale_to_prefix(locale: str) -> str:
+    from . import languages as L
+
+    lang = locale.replace("-", "_").split("_")[0].lower()
+    lang = {"nb": "no", "iw": "he", "in": "id", "zh": "zh"}.get(lang, lang)
+    return prefix(L.whisper_to_nllb(lang) or "")
+
+
+class MacVoices:
+    """Voices built into macOS, used through the ``say`` command (no download, no extra install)."""
+
+    @staticmethod
+    def available() -> bool:
+        return sys.platform == "darwin"
+
+    @staticmethod
+    def parse(listing: str) -> list[tuple[str, str, str]]:
+        """Parse ``say -v '?'`` output into [(voice name, description, nllb prefix)]."""
+        global _SAY_LINE
+        if _SAY_LINE is None:
+            _SAY_LINE = re.compile(r"^(?P<name>.+?)\s+(?P<loc>[a-z]{2,3}[_-][A-Za-z0-9]{2,4})\s+#")
+        out = []
+        for line in listing.splitlines():
+            m = _SAY_LINE.match(line.strip())
+            if not m:
+                continue
+            name, loc = m.group("name").strip(), m.group("loc")
+            p = _say_locale_to_prefix(loc)
+            if p:
+                out.append((name, f"{name} (Mac voice, {loc})", p))
+        return out
+
+    @staticmethod
+    def list() -> list[tuple[str, str, str]]:
+        if sys.platform != "darwin":
+            return []
+        import subprocess
+
+        try:
+            r = subprocess.run(["/usr/bin/say", "-v", "?"], capture_output=True, text=True, timeout=20)
+            voices = MacVoices.parse(r.stdout)
+        except Exception as e:  # pragma: no cover - Mac only
+            log.info("No Mac voices: %s", e)
+            return []
+        # The novelty voices (Bells, Bubbles, Zarvox...) are English and sort last.
+        novelty = {"Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester",
+                   "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox", "Junior", "Ralph", "Kathy",
+                   "Fred"}
+        return sorted(voices, key=lambda v: (v[0].split(" (")[0] in novelty,))
+
+    @staticmethod
+    def synth(voice: str, text: str, speed: float = 1.0) -> tuple[np.ndarray, int]:
+        import subprocess
+        import tempfile
+        import wave
+
+        rate = 22050
+        words_per_min = int(max(90, min(400, 185 * speed)))
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = os.path.join(d, "in.txt"), os.path.join(d, "out.wav")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(text)
+            r = subprocess.run(["/usr/bin/say", "-v", voice, "-r", str(words_per_min), "-f", src, "-o", dst,
+                                "--file-format=WAVE", f"--data-format=LEI16@{rate}"],
+                               capture_output=True, text=True, timeout=300)
+            if r.returncode != 0 or not os.path.exists(dst):
+                raise VoiceError(f"The Mac voice {voice} could not speak: {r.stderr.strip()[:200]}")
+            with wave.open(dst, "rb") as w:
+                rate = w.getframerate()
+                data = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+        return data, rate
+
+
+class SystemVoices:
+    """The computer's own voices: SAPI on Windows, ``say`` on a Mac."""
+
+    @staticmethod
+    def kind() -> str:
+        return "Mac voice" if sys.platform == "darwin" else "Windows voice"
+
+    @staticmethod
+    def list() -> list[tuple[str, str, str]]:
+        return MacVoices.list() if sys.platform == "darwin" else WindowsVoices.list()
+
+    @staticmethod
+    def synth(voice_id: str, text: str, speed: float = 1.0) -> tuple[np.ndarray, int]:
+        if sys.platform == "darwin":
+            return MacVoices.synth(voice_id, text, speed)
+        return WindowsVoices.synth(voice_id, text, speed)
+
+
 # --------------------------------------------------------------------------- engine
 _SENT = re.compile(r"(?<=[.!?。！？;:])\s+")
 
@@ -291,11 +387,16 @@ class TTS:
 
     def windows_voices(self) -> list[tuple[str, str, str]]:
         if self._win is None:
-            self._win = WindowsVoices.list()
+            self._win = SystemVoices.list()
         return self._win
 
     def choose(self, nllb: str, engine: str = "auto") -> tuple[str, str] | None:
-        """Return ("mms", code) or ("windows", voice id) for the language, or None."""
+        """Return ("mms", code) or ("windows", voice id) for the language, or None.
+
+        "windows" stands for the computer's own voices (Windows or Mac); "system" and
+        "mac" are accepted as other names for it."""
+        if engine in ("system", "mac"):
+            engine = "windows"
         p = prefix(nllb)
         code = mms_folder(nllb)
         win = next((v for v in self.windows_voices() if v[2] == p), None) if engine != "offline" else None
@@ -314,7 +415,7 @@ class TTS:
             return "no voice for this language"
         if c[0] == "mms":
             return "offline voice" + ("" if find_voice(c[1]) else f" (downloads about {VOICE_MB} MB once)")
-        return next((d for i, d, _ in self.windows_voices() if i == c[1]), "Windows voice")
+        return next((d for i, d, _ in self.windows_voices() if i == c[1]), SystemVoices.kind())
 
     def prepare(self, nllb: str, engine: str = "auto"):
         c = self.choose(nllb, engine)
@@ -335,11 +436,12 @@ class TTS:
         if c is None:
             from . import languages as L
 
-            raise VoiceError(f"There is no voice for {L.language_name(nllb)} on this PC yet.")
+            where = "Mac" if sys.platform == "darwin" else "PC"
+            raise VoiceError(f"There is no voice for {L.language_name(nllb)} on this {where} yet.")
         if not text:
             return Speech(np.zeros(0, np.float32), 16000, c[1])
         if c[0] == "windows":
-            audio, rate = WindowsVoices.synth(c[1], text, speed)
+            audio, rate = SystemVoices.synth(c[1], text, speed)
             return Speech(audio, rate, c[1])
         voice = self._get_mms(c[1])
         parts = []

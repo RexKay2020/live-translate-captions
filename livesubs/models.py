@@ -88,6 +88,9 @@ def models_dirs() -> list[str]:
     if os.environ.get("LTC_MODELS_DIR"):
         dirs.append(os.environ["LTC_MODELS_DIR"])
     dirs.append(os.path.join(program_dir(), "models"))
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        # Mac app: Contents/MacOS/<exe>, models in Contents/Resources/models (the full download)
+        dirs.append(os.path.normpath(os.path.join(program_dir(), "..", "Resources", "models")))
     dirs.append(os.path.join(data_dir(), "models"))
     return dirs
 

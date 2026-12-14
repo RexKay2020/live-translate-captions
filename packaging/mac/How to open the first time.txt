@@ -1,0 +1,34 @@
+LIVE TRANSLATE CAPTIONS FOR MAC - HOW TO OPEN IT THE FIRST TIME
+================================================================
+
+1. Drag "Live Translate Captions" onto the Applications folder in this window.
+
+2. Open it from Applications (or Launchpad). The app is free and isn't signed by
+   Apple, so the first time macOS stops it with a message like:
+     "Apple could not verify 'Live Translate Captions' is free of malware..."
+   Click Done (not Move to Trash). Then:
+     - open System Settings > Privacy & Security,
+     - scroll down to the message about Live Translate Captions,
+     - click "Open Anyway", type your Mac password, then click "Open Anyway" again.
+   On macOS 14 (Sonoma) and older you can instead Control-click the app,
+   choose Open, then click Open.
+   macOS remembers this, so you only do it once.
+
+3. To caption the sound your Mac plays (a film in VLC, YouTube, a video call),
+   the app needs one permission. The first time you press Start, macOS asks for
+   "Screen & System Audio Recording": click Open System Settings, turn on
+   Live Translate Captions, then quit the app (Cmd-Q) and open it again.
+   The app only uses the sound. Nothing leaves your Mac.
+
+4. The Conversation tab and Microphone mode ask for the microphone once. Click Allow.
+
+Small download only: the first time the app opens it downloads the speech and
+translation models (about 780 MB) once, with a progress bar. After that it works
+offline. The Full download already has them inside.
+
+Needs macOS 12 or newer. Hearing the Mac's own sound needs macOS 13 (Ventura) or
+newer; on macOS 12 install the free BlackHole sound driver, set it as the Mac's
+sound output (or in a Multi-Output Device with your speakers), and pick
+"BlackHole 2ch" under Listen to: Microphone.
+
+Free and non-commercial. Licences: see the About tab in the app.

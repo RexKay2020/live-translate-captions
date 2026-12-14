@@ -24,7 +24,15 @@ from .subtitles import to_srt
 log = logging.getLogger(__name__)
 
 IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
 APP_TITLE = "Live Translate Captions"
+OVERLAY_TITLE = "Live Translate Captions - caption bar"
+UI_FONT = "Helvetica Neue" if IS_MAC else "Segoe UI"
+
+
+def _fs(size: int) -> int:
+    """Tk on a Mac draws point sizes smaller than Windows does; keep the text readable."""
+    return size + 3 if IS_MAC else size
 
 
 # --------------------------------------------------------------------------- Windows helpers
@@ -38,8 +46,56 @@ def enable_dpi_awareness():
             pass
 
 
+def _ns_window(win: tk.Toplevel, title: str):
+    """The macOS window (NSWindow) behind a Tk window, found by its title."""
+    try:
+        from AppKit import NSApp
+
+        app = NSApp()
+        for w in list(app.windows() if app is not None else []):
+            if str(w.title()) == title:
+                return w
+    except Exception as e:
+        log.warning("Could not reach the Mac window: %s", e)
+    return None
+
+
+def mac_float_window(win: tk.Toplevel, title: str) -> bool:
+    """Keep the caption bar above every other window on a Mac, also over full-screen videos,
+    on every desktop (Space), without taking the keyboard away from the video player."""
+    w = _ns_window(win, title)
+    if w is None:
+        return False
+    try:
+        import AppKit
+
+        level = getattr(AppKit, "NSStatusWindowLevel", 25)
+        w.setLevel_(level)
+        behaviour = (getattr(AppKit, "NSWindowCollectionBehaviorCanJoinAllSpaces", 1)
+                     | getattr(AppKit, "NSWindowCollectionBehaviorFullScreenAuxiliary", 256)
+                     | getattr(AppKit, "NSWindowCollectionBehaviorStationary", 16)
+                     | getattr(AppKit, "NSWindowCollectionBehaviorIgnoresCycle", 64))
+        w.setCollectionBehavior_(behaviour)
+        w.setHidesOnDeactivate_(False)
+        w.setCanHide_(False)
+        return True
+    except Exception as e:
+        log.warning("Could not float the caption bar: %s", e)
+        return False
+
+
 def set_click_through(win: tk.Toplevel, enabled: bool) -> bool:
-    """Let mouse clicks pass through the caption bar to the video underneath (Windows)."""
+    """Let mouse clicks pass through the caption bar to the video underneath (Windows and Mac)."""
+    if IS_MAC:
+        w = _ns_window(win, OVERLAY_TITLE)
+        if w is None:
+            return False
+        try:
+            w.setIgnoresMouseEvents_(bool(enabled))
+            return True
+        except Exception as e:
+            log.warning("click-through failed: %s", e)
+            return False
     if not IS_WIN:
         return False
     try:
@@ -66,6 +122,7 @@ class CaptionOverlay(tk.Toplevel):
     def __init__(self, master, settings: Settings):
         super().__init__(master)
         self.s = settings
+        self.title(OVERLAY_TITLE)
         self.overrideredirect(True)
         self.attributes("-topmost", True)
         self.configure(bg=self.BG)
@@ -89,7 +146,7 @@ class CaptionOverlay(tk.Toplevel):
                              font=self._font(small=True))
         self.grip = tk.Label(self, text="◢", bg=self.BG, fg="#666666", cursor="size_nw_se" if IS_WIN else "bottom_right_corner")
         self.grip.place(relx=1.0, rely=1.0, anchor="se")
-        self.lang_tag = tk.Label(self, text="", bg=self.BG, fg="#777777", font=("Segoe UI", 9))
+        self.lang_tag = tk.Label(self, text="", bg=self.BG, fg="#777777", font=(UI_FONT, _fs(9)))
         self.lang_tag.place(x=6, y=2)
 
         self.history: deque[tuple[str, str]] = deque(maxlen=max(1, self.s.lines))
@@ -105,7 +162,15 @@ class CaptionOverlay(tk.Toplevel):
         self.grip.bind("<ButtonRelease-1>", self._end_drag)
         self.bind("<Configure>", lambda e: self._rewrap())
         self.after(300, lambda: set_click_through(self, self.s.click_through))
+        self._mac_floating = False
+        if IS_MAC:
+            self.after(250, self._mac_float)
         self._keep_on_top()
+
+    def _mac_float(self):
+        self.update_idletasks()
+        self._mac_floating = mac_float_window(self, OVERLAY_TITLE)
+        log.info("Caption bar floats over full-screen apps: %s", self._mac_floating)
 
     def _font(self, small=False):
         size = self.s.font_size if not small else max(10, int(self.s.font_size * 0.6))
@@ -128,7 +193,8 @@ class CaptionOverlay(tk.Toplevel):
         # Full-screen video players also ask to be on top; re-assert ours periodically.
         try:
             self.attributes("-topmost", True)
-            self.lift()
+            if not self._mac_floating:   # a floating Mac window stays on top by itself; lift() would steal focus
+                self.lift()
         except tk.TclError:
             return
         self.after(1500, self._keep_on_top)
@@ -253,6 +319,11 @@ class App(tk.Tk):
         self._build()
         self.overlay = CaptionOverlay(self, self.s)
         self.protocol("WM_DELETE_WINDOW", self._quit)
+        if IS_MAC:
+            try:   # the app menu's Quit (Cmd-Q) saves settings too
+                self.createcommand("tk::mac::Quit", self._quit)
+            except Exception:
+                pass
         self.after(40, self._poll)
         self._dl_running = False
         self._dl_max = 0.0
@@ -267,7 +338,7 @@ class App(tk.Tk):
         root = ttk.Frame(self, padding=12)
         root.grid(sticky="nsew")
         r = 0
-        ttk.Label(root, text=APP_TITLE, font=("Segoe UI", 14, "bold")).grid(row=r, column=0, columnspan=3,
+        ttk.Label(root, text=APP_TITLE, font=(UI_FONT, _fs(14), "bold")).grid(row=r, column=0, columnspan=3,
                                                                             sticky="w")
         r += 1
         ttk.Label(root, text="Translates what you hear, say, type or open, into any language. Works offline.",
@@ -406,7 +477,7 @@ class App(tk.Tk):
         self.status.grid(row=r, column=0, columnspan=3, sticky="w", padx=10, pady=(6, 0))
         r += 1
         ttk.Label(root, text=f"v{__version__} · models are saved in {data_dir()}", foreground="#888",
-                  font=("Segoe UI", 8), wraplength=430).grid(row=r, column=0, columnspan=3, sticky="w",
+                  font=(UI_FONT, _fs(8)), wraplength=430).grid(row=r, column=0, columnspan=3, sticky="w",
                                                              padx=10, pady=(4, 0))
 
     def _toggle_advanced(self):
@@ -419,7 +490,7 @@ class App(tk.Tk):
 
     # ---------------------------------------------------------------- other tabs
     VOICE_OPTS = [("auto", "Automatic"), ("offline", "Offline voice (Meta MMS)"),
-                  ("windows", "Windows voice")]
+                  ("windows", "Mac voice" if IS_MAC else "Windows voice")]
 
     def _lang_box(self, parent, choices, code, width=30):
         box = ttk.Combobox(parent, state="readonly", width=width, values=[n for _, n in choices])
@@ -432,7 +503,7 @@ class App(tk.Tk):
         nb.add(f, text="Speak text")
         ttk.Label(f, text="Type or paste text. It is translated and read aloud.").grid(
             row=0, column=0, columnspan=4, sticky="w", **pad)
-        self.say_in = tk.Text(f, width=56, height=6, wrap="word", font=("Segoe UI", 10))
+        self.say_in = tk.Text(f, width=56, height=6, wrap="word", font=(UI_FONT, _fs(10)))
         self.say_in.grid(row=1, column=0, columnspan=4, sticky="we", **pad)
         self._from_choices = [(L.AUTO, "Detect automatically")] + L.target_choices()
         ttk.Label(f, text="From").grid(row=2, column=0, sticky="w", **pad)
@@ -454,7 +525,7 @@ class App(tk.Tk):
         ttk.Button(b, text="Save as audio…", command=lambda: self._speak_text(False)).grid(row=0, column=1, padx=4)
         ttk.Button(b, text="Stop", command=self._stop_speaking).grid(row=0, column=2, padx=4)
         ttk.Label(f, text="Translation").grid(row=5, column=0, columnspan=4, sticky="w", **pad)
-        self.say_out = tk.Text(f, width=56, height=5, wrap="word", font=("Segoe UI", 10), state="disabled",
+        self.say_out = tk.Text(f, width=56, height=5, wrap="word", font=(UI_FONT, _fs(10)), state="disabled",
                                background="#f4f4f4")
         self.say_out.grid(row=6, column=0, columnspan=4, sticky="we", **pad)
         self._say_player = None
@@ -477,11 +548,11 @@ class App(tk.Tk):
             row=3, column=0, columnspan=2, sticky="w", padx=6)
         self.conv_btn = ttk.Button(f, text="▶  Start conversation", command=self._toggle_conversation)
         self.conv_btn.grid(row=4, column=0, columnspan=2, sticky="w", padx=8, pady=8, ipady=4)
-        self.conv_log = tk.Text(f, width=56, height=11, wrap="word", font=("Segoe UI", 10), state="disabled",
+        self.conv_log = tk.Text(f, width=56, height=11, wrap="word", font=(UI_FONT, _fs(10)), state="disabled",
                                 background="#f4f4f4")
         self.conv_log.grid(row=5, column=0, columnspan=4, sticky="we", **pad)
         self.conv_log.tag_configure("orig", foreground="#666")
-        self.conv_log.tag_configure("tr", font=("Segoe UI", 11, "bold"))
+        self.conv_log.tag_configure("tr", font=(UI_FONT, _fs(11), "bold"))
 
     def _build_documents(self, nb):
         pad = dict(padx=8, pady=4)
@@ -509,11 +580,11 @@ class App(tk.Tk):
 
         f = ttk.Frame(nb, padding=(2, 6))
         nb.add(f, text="About")
-        ttk.Label(f, text=f"{APP_TITLE} {__version__}", font=("Segoe UI", 11, "bold")).grid(
+        ttk.Label(f, text=f"{APP_TITLE} {__version__}", font=(UI_FONT, _fs(11), "bold")).grid(
             row=0, column=0, sticky="w", padx=8, pady=(4, 0))
         ttk.Label(f, text="Free for personal, non-commercial use. Built on these models and libraries:").grid(
             row=1, column=0, sticky="w", padx=8, pady=(0, 4))
-        t = tk.Text(f, width=60, height=17, wrap="word", font=("Segoe UI", 9), background="#f4f4f4")
+        t = tk.Text(f, width=60, height=17, wrap="word", font=(UI_FONT, _fs(9)), background="#f4f4f4")
         t.insert("1.0", licenses_text())
         t.configure(state="disabled")
         sb = ttk.Scrollbar(f, orient="vertical", command=t.yview)
@@ -1004,13 +1075,22 @@ class App(tk.Tk):
             self.asr_box.current(self._asr_keys.index(self.s.asr_model))
         self.v_orig.set(True)
         self.overlay.apply_style()
-        self.start_live(file_path=st["file"], speed=1.0)
+        live = st["file"] == "system"   # caption the computer's own sound instead of a file
+        if live:
+            self.s.audio_source, self.s.device_id = "loopback", ""
+            self.start_live()
+        else:
+            self.start_live(file_path=st["file"], speed=1.0)
         deadline = time.time() + float(st.get("seconds", 60))
+        started = time.time()
 
         def check():
             got = len(self.transcript)
-            done = self.engine.source is not None and getattr(self.engine.source, "finished", None) \
-                and self.engine.source.finished.is_set()
+            if live:
+                done = got >= int(st.get("min_captions", 1)) + 3 and time.time() - started > 25
+            else:
+                done = self.engine.source is not None and getattr(self.engine.source, "finished", None) \
+                    and self.engine.source.finished.is_set()
             failed = self.status.cget("text").startswith("Could not start")
             if (got >= int(st.get("min_captions", 1)) and done) or failed or time.time() > deadline:
                 self.update()
