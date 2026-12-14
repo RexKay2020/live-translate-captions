@@ -61,3 +61,16 @@ def test_silero_vad_on_speech_like_input():
     vad = SileroVAD()
     probs_sil = [vad(np.zeros(512, np.float32)) for _ in range(20)]
     assert max(probs_sil) < 0.3
+
+
+def test_short_breath_after_a_long_phrase_ends_the_caption():
+    seg = Segmenter(vad=EnergyVAD(), config=SegmenterConfig(partial_every=0, max_segment=10))
+    # 3 s of talk, a 0.25 s breath, more talk: cut at the breath, not at the end
+    audio = np.concatenate([silence(0.5), tone(3), silence(0.25), tone(2), silence(1)])
+    finals = [e for e in run(seg, audio) if e.kind == "final"]
+    assert len(finals) == 2
+    assert 2.8 < len(finals[0].audio) / SR < 3.7
+    # but a breath early in a phrase does not cut
+    seg = Segmenter(vad=EnergyVAD(), config=SegmenterConfig(partial_every=0, max_segment=10))
+    audio = np.concatenate([silence(0.5), tone(1), silence(0.25), tone(1), silence(1)])
+    assert len([e for e in run(seg, audio) if e.kind == "final"]) == 1

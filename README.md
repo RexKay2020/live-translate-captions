@@ -24,7 +24,7 @@ There is also a portable zip: unzip it anywhere and run `LiveTranslateCaptions.e
 3. **Captions in:** the language you want to read.
 4. Press **Start live captions**, then play your video.
 
-The first start downloads the models once (about 0.8 GB on a PC without an NVIDIA graphics card, about 1.1 GB with one), then they load in a few seconds.
+The installer already contains the default speech model (*Base*) and the translation model, so the app works offline from the first start. Other speech models, and *Small* on a PC with an NVIDIA graphics card, are downloaded the first time you pick them.
 
 The caption bar:
 - Drag it anywhere; drag the small corner ◢ to resize.
@@ -77,8 +77,9 @@ ltc-cli.exe --list-languages
 
 ## Offline use
 
-Models are saved in `%LOCALAPPDATA%\LiveTranslateCaptions\models`. To set up a PC without internet,
-copy that `models` folder next to `LiveTranslateCaptions.exe`.
+The default models come with the app. Models you download later are saved in
+`%LOCALAPPDATA%\LiveTranslateCaptions\models`. To give a PC without internet more models,
+copy them into the `models` folder next to `LiveTranslateCaptions.exe`.
 
 ## Licences
 

@@ -193,7 +193,7 @@ class Pipeline:
             text = tr.text  # language NLLB can't read: show the original
             source_text = tr.text
         else:
-            text = self.translator.translate(tr.text, src_nllb, tgt)
+            text = self.translator.translate(tr.text, src_nllb, tgt, fast=ev.kind == "partial")
             source_text = tr.text
         t2 = self.clock()
         if ev.kind == "partial":

@@ -113,23 +113,42 @@ jobs:
           Get-Content -Encoding utf8 results\REPORT.md
           exit $code
 
+      - name: Put the default models inside the app (works offline from the first start)
+        shell: pwsh
+        run: |
+          $dst = "dist\LiveTranslateCaptions\models"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          foreach ($m in 'Systran--faster-whisper-base', 'JustFrederik--nllb-200-distilled-600M-ct2-int8') {
+            robocopy "ltcdata\models\$m" "$dst\$m" /E /XD .cache /NFL /NDL /NJH /NJS
+            if ($LASTEXITCODE -ge 8) { exit 1 }
+            if (-not (Test-Path "$dst\$m\model.bin")) { Write-Error "missing $m"; exit 1 }
+          }
+          "{0:N0} MB in the app folder" -f ((Get-ChildItem dist\LiveTranslateCaptions -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          exit 0
+
       - name: Build installer (Inno Setup)
         shell: pwsh
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
           iscc packaging\installer.iss
-          Compress-Archive -Path dist\LiveTranslateCaptions -DestinationPath dist\LiveTranslateCaptions-portable.zip
+          Compress-Archive -CompressionLevel Fastest -Path dist\LiveTranslateCaptions -DestinationPath dist\LiveTranslateCaptions-portable.zip
 
       - name: Test the installer (silent install, run, uninstall)
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist\LiveTranslateCaptions-Setup-*.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          "Installer size: {0:N0} MB" -f ($setup.Length / 1MB)
           $app = "$env:LOCALAPPDATA\Programs\LiveTranslateCaptions\ltc-cli.exe"
           & $app --version
+          # brand-new user, no internet for models: must work from the bundled models alone
+          $env:LTC_DATA_DIR = "$env:RUNNER_TEMP\installed-user"
+          $env:HF_HUB_OFFLINE = "1"
           & $app --file clips\scene_es.wav --target fr --speed 0 --out results\installed_es_to_fr.jsonl | Out-Null
           Get-Content results\installed_es_to_fr.jsonl | Select-Object -Last 3
+          $sum = Get-Content results\installed_es_to_fr.jsonl | Select-Object -Last 1 | ConvertFrom-Json
+          if ($sum.captions -lt 5) { Write-Error "installed app made too few captions offline"; exit 1 }
           Start-Process "$env:LOCALAPPDATA\Programs\LiveTranslateCaptions\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
 
       - name: Upload installer

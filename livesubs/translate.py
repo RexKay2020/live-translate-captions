@@ -19,12 +19,12 @@ _SENT_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
 class Translator:
     """Interface: translate(text, src_nllb, tgt_nllb) -> str"""
 
-    def translate(self, text: str, src: str, tgt: str) -> str:  # pragma: no cover
+    def translate(self, text: str, src: str, tgt: str, fast: bool = False) -> str:  # pragma: no cover
         raise NotImplementedError
 
 
 class IdentityTranslator(Translator):
-    def translate(self, text: str, src: str, tgt: str) -> str:
+    def translate(self, text: str, src: str, tgt: str, fast: bool = False) -> str:
         return text
 
 
@@ -39,7 +39,7 @@ class NLLBTranslator(Translator):
         dev, compute = pick_device(device)
         kwargs = dict(device=dev, compute_type=compute)
         if dev == "cpu":
-            kwargs["intra_threads"] = threads or max(1, min(4, (os.cpu_count() or 2) // 2))
+            kwargs["intra_threads"] = threads or max(1, min(4, os.cpu_count() or 2))
         try:
             self.model = ctranslate2.Translator(model_dir, **kwargs)
         except Exception as e:
@@ -57,13 +57,13 @@ class NLLBTranslator(Translator):
         self._cache_size = cache_size
         self._lock = threading.Lock()
 
-    def _translate_batch(self, sentences: list[str], src: str, tgt: str) -> list[str]:
+    def _translate_batch(self, sentences: list[str], src: str, tgt: str, beam: int) -> list[str]:
         sources = [[src] + self.sp.Encode(s, out_type=str) + ["</s>"] for s in sentences]
         with self._lock:
             results = self.model.translate_batch(
                 sources,
                 target_prefix=[[tgt]] * len(sources),
-                beam_size=self.beam_size,
+                beam_size=beam,
                 max_decoding_length=256,
                 repetition_penalty=1.1,
                 no_repeat_ngram_size=4,
@@ -76,7 +76,8 @@ class NLLBTranslator(Translator):
             out.append(self.sp.Decode(toks).strip())
         return out
 
-    def translate(self, text: str, src: str, tgt: str) -> str:
+    def translate(self, text: str, src: str, tgt: str, fast: bool = False) -> str:
+        """fast=True (for words still being spoken) uses greedy decoding: quicker, nearly as good."""
         text = text.strip()
         if not text or src == tgt:
             return text
@@ -85,7 +86,9 @@ class NLLBTranslator(Translator):
             self._cache.move_to_end(key)
             return self._cache[key]
         sentences = [s for s in _SENT_SPLIT.split(text) if s.strip()] or [text]
-        result = " ".join(self._translate_batch(sentences, src, tgt))
+        result = " ".join(self._translate_batch(sentences, src, tgt, 1 if fast else self.beam_size))
+        if fast:
+            return result
         self._cache[key] = result
         if len(self._cache) > self._cache_size:
             self._cache.popitem(last=False)

@@ -73,11 +73,13 @@ class EnergyVAD:
 class SegmenterConfig:
     threshold: float = 0.5          # speech probability to start speech
     neg_threshold: float = 0.35     # below this counts as silence
-    min_silence: float = 0.45       # pause (s) that ends an utterance
-    max_segment: float = 6.0        # force a cut after this many seconds of speech
+    min_silence: float = 0.4        # pause (s) that ends an utterance
+    max_segment: float = 5.0        # force a cut after this many seconds of speech
+    soft_after: float = 2.5         # after this much speech, a short breath is enough to cut
+    soft_silence: float = 0.2       # ...this long
     min_speech: float = 0.25        # ignore blips shorter than this
     pre_roll: float = 0.3           # audio kept from before speech starts
-    partial_every: float = 1.2      # seconds of new speech between partial updates (0 = off)
+    partial_every: float = 1.0      # seconds of new speech between partial updates (0 = off)
 
 
 @dataclass
@@ -174,6 +176,15 @@ class Segmenter:
             return None
 
         dur = len(self._speech) * FRAME / SAMPLE_RATE
+        # Long phrase and a short breath: cut here rather than waiting for a full pause, so the
+        # caption comes sooner and long sentences don't wait for the 5-second limit.
+        if (cfg.soft_after > 0 and dur >= cfg.soft_after
+                and self._silence_frames >= self._frames(cfg.soft_silence)
+                and self._speech_frames >= self._frames(cfg.min_speech)):
+            keep = self._silence_frames - self._frames(0.1)
+            if keep > 0:
+                self._speech = self._speech[:-keep]
+            return [self._finalize()]
         if dur >= cfg.max_segment:
             return [self._finalize(forced=True)]
 

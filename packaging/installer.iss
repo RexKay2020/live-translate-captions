@@ -16,8 +16,11 @@ OutputDir=..\dist
 OutputBaseFilename=LiveTranslateCaptions-Setup-{#AppVersion}
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\LiveTranslateCaptions.exe
-Compression=lzma2/max
-SolidCompression=yes
+; The bundled models are already compact (int8), so fast compression loses little.
+Compression=lzma2/fast
+SolidCompression=no
+LZMANumBlockThreads=4
+DiskSpanning=no
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible

@@ -33,7 +33,7 @@ class FakeMT:
     def __init__(self):
         self.calls = []
 
-    def translate(self, text, src, tgt):
+    def translate(self, text, src, tgt, fast=False):
         self.calls.append((text, src, tgt))
         return f"[{tgt}] {text}"
 
