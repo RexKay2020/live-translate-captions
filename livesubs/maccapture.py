@@ -144,6 +144,8 @@ def _classes():
             if self is None:
                 return None
             self.sink = sink
+            self.on_error = None
+            self.failures = 0
             return self
 
         def stream_didOutputSampleBuffer_ofType_(self, stream, sbuf, kind):
@@ -151,8 +153,13 @@ def _classes():
                 return
             try:
                 self.sink(sample_buffer_to_mono(sbuf))
+                self.failures = 0
             except Exception as e:  # never let an exception reach Objective-C
-                log.warning("Dropped a sound buffer: %s", e)
+                self.failures += 1
+                if self.failures <= 3:
+                    log.warning("Dropped a sound buffer: %s", e)
+                if self.failures == 25 and self.on_error is not None:
+                    self.on_error(f"the app could not read the sound macOS sent ({e})")
 
     class LTCStreamDelegate(NSObject, protocols=proto("SCStreamDelegate")):
         def initWithOnStop_(self, on_stop):
@@ -221,6 +228,7 @@ class SystemAudioCapture:
         cfg.setQueueDepth_(3)
         out_cls, del_cls = _classes()
         self._out = out_cls.alloc().initWithSink_(self.sink)
+        self._out.on_error = self._stopped
         self._del = del_cls.alloc().initWithOnStop_(self._stopped)
         self.stream = SCK.SCStream.alloc().initWithFilter_configuration_delegate_(flt, cfg, self._del)
         res = self.stream.addStreamOutput_type_sampleHandlerQueue_error_(
