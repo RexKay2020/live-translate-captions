@@ -274,6 +274,18 @@ class App(tk.Tk):
                   foreground="#555").grid(row=r, column=0, columnspan=3, sticky="w", pady=(0, 8))
 
         r += 1
+        # first start of the small download: the models come down once, with a progress bar
+        self.dl_frame = ttk.Frame(root)
+        self.dl_frame.grid(row=r, column=0, columnspan=3, sticky="we", padx=10, pady=(0, 8))
+        self.dl_label = ttk.Label(self.dl_frame, text="", wraplength=430)
+        self.dl_label.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.dl_bar = ttk.Progressbar(self.dl_frame, maximum=1.0, length=330, mode="determinate")
+        self.dl_bar.grid(row=1, column=0, sticky="we", pady=(4, 0))
+        self.dl_retry = ttk.Button(self.dl_frame, text="Try again", command=self._first_start_download)
+        self.dl_retry.grid(row=1, column=1, padx=(8, 0), pady=(4, 0))
+        self.dl_frame.columnconfigure(0, weight=1)
+        self.dl_frame.grid_remove()
+        r += 1
         nb = self.nb = ttk.Notebook(root)
         nb.grid(row=r, column=0, columnspan=3, sticky="nsew", pady=(0, 4))
         live = ttk.Frame(nb, padding=(2, 6))
@@ -392,18 +404,6 @@ class App(tk.Tk):
         self.status = ttk.Label(root, text="Pick your languages, then press Start.", foreground="#333",
                                 wraplength=430)
         self.status.grid(row=r, column=0, columnspan=3, sticky="w", padx=10, pady=(6, 0))
-        r += 1
-        # first start of the small download: the models come down once, with a progress bar
-        self.dl_frame = ttk.Frame(root)
-        self.dl_frame.grid(row=r, column=0, columnspan=3, sticky="we", padx=10, pady=(6, 0))
-        self.dl_label = ttk.Label(self.dl_frame, text="", wraplength=430)
-        self.dl_label.grid(row=0, column=0, columnspan=2, sticky="w")
-        self.dl_bar = ttk.Progressbar(self.dl_frame, maximum=1.0, length=330, mode="determinate")
-        self.dl_bar.grid(row=1, column=0, sticky="we", pady=(4, 0))
-        self.dl_retry = ttk.Button(self.dl_frame, text="Try again", command=self._first_start_download)
-        self.dl_retry.grid(row=1, column=1, padx=(8, 0), pady=(4, 0))
-        self.dl_frame.columnconfigure(0, weight=1)
-        self.dl_frame.grid_remove()
         r += 1
         ttk.Label(root, text=f"v{__version__} · models are saved in {data_dir()}", foreground="#888",
                   font=("Segoe UI", 8), wraplength=430).grid(row=r, column=0, columnspan=3, sticky="w",
