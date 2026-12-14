@@ -53,9 +53,9 @@ class Engine:
                 self.translator = NLLBTranslator(path, device=device)
                 self._mt_key = (device,)
             if not need_mt and self.translator is None:
-                from .translate import IdentityTranslator
-
-                self.translator = IdentityTranslator()
+                # English captions usually come straight from the speech model, but some
+                # languages (Japanese, Chinese, ...) still need NLLB: load it only if one turns up.
+                self.translator = _LazyTranslator(self, device)
         dev = getattr(self.asr, "device", None) or getattr(self.translator, "device", "cpu")
         self.on_status(f"Ready ({str(dev).upper()})")
 
@@ -125,6 +125,23 @@ class Engine:
     @property
     def running(self) -> bool:
         return self.pipeline is not None
+
+
+class _LazyTranslator:
+    def __init__(self, engine, device):
+        self.engine, self.device, self.real = engine, device, None
+        self._lock = threading.Lock()
+
+    def translate(self, text, src, tgt, fast=False):
+        with self._lock:
+            if self.real is None:
+                real = self.engine.load_translator(self.device)
+                self.real = real if real is not self else None
+                if self.real is None:
+                    from .translate import IdentityTranslator
+
+                    self.real = IdentityTranslator()
+        return self.real.translate(text, src, tgt, fast=fast)
 
 
 class SpeechOut:

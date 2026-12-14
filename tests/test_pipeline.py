@@ -185,3 +185,20 @@ def test_collapse_repeats():
     assert collapse_repeats("Hola, ¿qué tal? Bien.") == "Hola, ¿qué tal? Bien."
     kept = collapse_repeats("Er sagte nein nein nein nein nein und ging dann nach Hause zurück.")
     assert kept.count("nein") == 1 and "nach Hause" in kept
+
+
+def test_lazy_translator_loads_nllb_only_when_needed():
+    from livesubs.engine import _LazyTranslator
+
+    class Eng:
+        loads = 0
+
+        def load_translator(self, device):
+            Eng.loads += 1
+            return FakeMT()
+
+    lt = _LazyTranslator(Eng(), "cpu")
+    assert Eng.loads == 0
+    assert lt.translate("こんにちは", "jpn_Jpan", "eng_Latn") == "[eng_Latn] こんにちは"
+    lt.translate("x", "jpn_Jpan", "eng_Latn")
+    assert Eng.loads == 1
