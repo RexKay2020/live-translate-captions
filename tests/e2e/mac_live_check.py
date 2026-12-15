@@ -1,6 +1,6 @@
 """Live sound checks on a Mac (CI), against the packaged app.
 
-A real player (VLC when installed, otherwise macOS's afplay) plays real foreign-language
+A real player (macOS's own afplay; set LTC_PLAYER=vlc for VLC) plays real foreign-language
 speech while the app listens, the same way a user would watch a film:
 
 1. system sound capture (ScreenCaptureKit): sound level of what the player plays;
@@ -54,7 +54,9 @@ def last(ev, kind):
 
 def player(path, delay=3.0):
     """Start playing ``path`` after ``delay`` seconds, in a real app if possible."""
-    if os.path.exists(VLC):
+    # VLC's window can stop at a one-time first-start question on a fresh Mac, which made
+    # these checks flaky; the separate GUI test still plays a film in VLC
+    if os.environ.get("LTC_PLAYER") == "vlc" and os.path.exists(VLC):
         cmd = [VLC, "--intf", "macosx", "--no-video-title-show", "--play-and-exit", "--no-repeat", path]
         how = "VLC"
     else:
@@ -66,7 +68,7 @@ def player(path, delay=3.0):
 
 def warm_up_player(folder):
     """The first VLC start on a fresh Mac builds its caches and can take many seconds."""
-    if not os.path.exists(VLC):
+    if os.environ.get("LTC_PLAYER") != "vlc" or not os.path.exists(VLC):
         return
     import wave
 

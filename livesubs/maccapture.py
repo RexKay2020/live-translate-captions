@@ -200,6 +200,12 @@ def _classes():
     import ScreenCaptureKit as SCK
     from Foundation import NSObject
 
+    import warnings
+
+    # without PyObjC's CoreMedia types each buffer comes as a bare pointer, with a warning each time
+    if hasattr(objc, "ObjCPointerWarning"):
+        warnings.filterwarnings("ignore", category=objc.ObjCPointerWarning)
+
     def proto(name):
         try:
             return [objc.protocolNamed(name)]
