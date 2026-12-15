@@ -11,6 +11,15 @@ ln -s /Applications "$stage/Applications"
 cp "$here/mac/How to open the first time.txt" "$stage/"
 rm -f "$out"
 # ULFO = LZFSE compression (macOS 10.11+): small and quick to open
-hdiutil create -quiet -volname "Live Translate Captions" -srcfolder "$stage" -fs HFS+ -format ULFO -ov "$out"
+# hdiutil sometimes fails at random on busy machines ("Resource busy"), so try a few times
+ok=0
+for try in 1 2 3 4 5; do
+  if hdiutil create -volname "Live Translate Captions" -srcfolder "$stage" -fs HFS+ -format ULFO -ov "$out"; then
+    ok=1; break
+  fi
+  echo "hdiutil failed (try $try), trying again" >&2
+  sleep $((try * 10))
+done
+[ "$ok" = 1 ] || { echo "could not make $out" >&2; exit 1; }
 rm -rf "$stage"
 ls -l "$out"
