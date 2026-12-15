@@ -25,7 +25,7 @@ hidden = (collect_submodules("soundcard") + collect_submodules("livesubs") + col
              "ScreenCaptureKit"])
 
 a = Analysis(
-    [os.path.join(root, "run_app.py")],
+    [os.path.join(root, "packaging", "mac", "run_app_mac.py")],
     pathex=[root],
     binaries=binaries,
     datas=datas,
