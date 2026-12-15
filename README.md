@@ -74,7 +74,7 @@ This is more accurate than live mode because it can read the whole film at once.
 - **Speak text tab:** pick *From* (or leave on *Detect automatically*) and *To*, then **Translate and speak**. **Save as audio…** writes a `.wav`.
 - **Conversation tab:** set the language of person A and person B, press **Start conversation** and speak one at a time.
   The app works out who spoke, shows the translation and says it aloud. The microphone pauses while the app talks, so it doesn't hear itself.
-- **Voice-over:** on the *Live captions* tab, tick **Read the captions aloud**. On Windows 10 (2004) and later the app listens to
+- **Voice-over:** on the *Live captions* tab, tick **Read the captions aloud**. On Windows 10 (2004) and later, and on macOS 13 and later, the app listens to
   everything except its own voice, so the voice-over isn't captioned again. Turn the film down a little so the voice is clear.
   **Make voice-over track…** writes `film.<language>.voiceover.m4a`: the film's sound turned down with the translated voice over it.
   In VLC: *Media > Open Multiple Files…*, add the film, tick *Show more options*, *Play another media synchronously* and pick the `.m4a`,
@@ -83,7 +83,7 @@ This is more accurate than live mode because it can read the whole film at once.
 
 **Voices.** The app uses Meta's free MMS voices, which cover about 1,100 languages including Twi, Ewe and Hausa. Each voice is
 downloaded the first time you use it (about 110 MB). For Italian, Japanese, Chinese, Korean and a few others that MMS doesn't cover,
-the app uses a voice installed in Windows (*Settings > Time & language > Speech > Add voices*). Pick the voice under *Voice* on the
+the app uses a voice installed in Windows (*Settings > Time & language > Speech > Add voices*), or on a Mac a voice that comes with macOS. Pick the voice under *Voice* on the
 *Speak text* tab.
 
 ## Speed and accuracy
