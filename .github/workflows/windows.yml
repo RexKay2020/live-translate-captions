@@ -3,6 +3,15 @@ name: Windows build and test
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "packaging/ltc_mac.spec"
+      - "packaging/make_dmg.sh"
+      - "packaging/mac/**"
+      - ".github/workflows/macos.yml"
+      - ".github/workflows/publish-mac.yml"
+      - "livesubs/maccapture.py"
+      - "tests/test_mac.py"
+      - "tests/e2e/mac_live_check.py"
   workflow_dispatch:
 
 jobs:

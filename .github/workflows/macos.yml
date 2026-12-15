@@ -8,6 +8,7 @@ on:
       - ".github/workflows/windows.yml"
       - "livesubs/procloop.py"
       - "docs/**"
+      - ".github/workflows/publish-mac.yml"
   workflow_dispatch:
 
 jobs:
