@@ -51,6 +51,27 @@ class PipelineConfig:
 CaptionCb = Callable[[Caption], None]
 
 
+def _words(text: str) -> list[str]:
+    import re
+
+    return re.findall(r"\w+", text.lower())
+
+
+def _echoes(text: str, prev: str) -> bool:
+    """True when ``text`` mostly repeats ``prev`` (the line before), or repeats itself."""
+    w = _words(text)
+    if len(w) < 3:
+        return False
+    grams = [tuple(w[i:i + 3]) for i in range(len(w) - 2)]
+    if len(grams) >= 2 and len(set(grams)) <= len(grams) / 2:
+        return True   # "in the form of APS, in the form of APS, in the form of"
+    p = _words(prev)
+    if len(p) < 3:
+        return False
+    pg = {tuple(p[i:i + 3]) for i in range(len(p) - 2)}
+    return sum(g in pg for g in grams) / len(grams) >= 0.5
+
+
 class Pipeline:
     """Consumes audio chunks on a worker thread and emits captions through a callback.
 
@@ -251,6 +272,10 @@ class Pipeline:
                                           task="translate" if use_direct else "transcribe",
                                           prompt=self._prev_text[-200:] if ev.kind == "final" else None,
                                           beam=beam, asr=asr)
+        if ev.kind == "final" and _echoes(tr.text, self._prev_text):
+            # Whisper sometimes copies the previous line (given as context) instead of hearing this one.
+            tr = self._transcribe(ev.audio, language=lang, task="translate" if use_direct else "transcribe",
+                                  prompt=None, beam=beam, asr=asr)
         t1 = self.clock()
         if self.cfg.source_lang == L.AUTO and ev.kind == "final" and not self.cfg.pair:
             self.lang_lock.observe(tr.language, tr.language_prob, seconds if lang is None else 0.0)

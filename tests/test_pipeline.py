@@ -220,3 +220,12 @@ def test_careful_final_pass_only_on_a_quick_pc():
     assert p.segmenter.cfg.max_segment == 5.0 and p.segmenter.cfg.soft_after == 2.5
     p.cfg.final_beam = 3
     assert p._final_beam() == 3            # an explicit choice wins
+
+
+def test_a_line_that_copies_the_previous_one_is_heard_again():
+    from livesubs.pipeline import _echoes
+
+    assert _echoes("in the form of APS, in the form of", "For example, in the form of APS,")
+    assert _echoes("in the form of APS, in the form of APS, in the form of", "")
+    assert not _echoes("to be able to escape to the deep sea.", "For example, in the APS format.")
+    assert not _echoes("and the authorities confirmed", "While there are reports that the toll is 8")
