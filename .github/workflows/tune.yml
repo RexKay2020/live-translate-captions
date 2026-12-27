@@ -2,6 +2,8 @@ name: Tune caption settings
 
 # Compares accuracy and delay for several settings on the same real speech (no app build).
 on:
+  push:
+    branches: [sharper-tune]
   workflow_dispatch:
 
 jobs:
@@ -46,8 +48,8 @@ jobs:
         run: python tests/e2e/fetch_fleurs.py --out clips --langs es,fr,ja,de,en
       - name: Compare settings
         run: >
-          python tests/e2e/tune.py --clips clips --results tune --runs "es:fr,ja:en+nllb,de:sw,es:en"
-          --configs "old=base|soft_after=2.5,max_segment=5,min_silence=0.4,partial_every=1.0,final_beam=1,partial_rest=1.5;new=base|;new_tiny=base||tiny;new_tiny_fast=base|partial_every=0.3|tiny"
+          python tests/e2e/tune.py --clips clips --results tune --runs "es:fr,ja:en+nllb,de:sw,es:en,fr:ja"
+          --configs "before=base|soft_after=2.5,max_segment=5,min_silence=0.4,partial_every=1.0,final_beam=1,partial_rest=1.5|none;after=base"
       - name: Results
         if: always()
         shell: bash
