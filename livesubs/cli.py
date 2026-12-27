@@ -78,6 +78,8 @@ def cmd_file(args, out: _Out) -> int:
     pair = _pair(args)
     direct = args.whisper_english and (tgt == "eng_Latn" or (pair is not None and "eng_Latn" in pair))
     eng.load_models(args.model, args.device, need_mt=not direct or pair is not None)
+    if args.partial_model and args.partials:
+        eng.load_partial_model(args.partial_model, args.device)
     timeline: list = []
     speak = _speak_opts(args, timeline)
     if speak:
@@ -346,6 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device", default="auto", help="auto | cpu | cuda")
     p.add_argument("--speed", type=float, default=1.0, help="file playback speed (1 = real time, 0 = max)")
     p.add_argument("--partials", action="store_true", help="also print in-progress captions")
+    p.add_argument("--partial-model", default=None, help="(testing) quick model for in-progress words, e.g. tiny")
     p.add_argument("--tune", help="(testing) timing/accuracy settings, e.g. soft_after=4,final_beam=5")
     p.add_argument("--whisper-english", action=argparse.BooleanOptionalAction, default=True,
                    help="English captions: let Whisper translate directly (default; --no-whisper-english "

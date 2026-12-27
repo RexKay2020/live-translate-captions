@@ -39,6 +39,7 @@ def main():
     for conf in a.configs.split(";"):
         name, _, spec = conf.partition("=")
         model, _, tune = spec.partition("|")
+        tune, _, pmodel = tune.partition("|")
         for run in a.runs.split(","):
             r, plus, flag = run.partition("+")
             src, tgt = r.split(":")
@@ -47,6 +48,8 @@ def main():
                           "--speed", "1", "--partials", "--out", out]
             if tune:
                 cmd += ["--tune", tune]
+            if pmodel:
+                cmd += ["--partial-model", pmodel]
             if flag == "nllb":
                 cmd.append("--no-whisper-english")
             t0 = time.time()

@@ -44,7 +44,7 @@ class PipelineConfig:
     show_partials: bool = True
     pair: tuple[str, str] | None = None  # conversation: two NLLB codes, each side translated to the other
     final_beam: int = 0                 # beam width for finished lines; 0 = 5 when this PC is quick enough
-    partial_rest: float = 1.5           # wait this many times an update's cost before the next one
+    partial_rest: float = 1.0           # wait this many times an update's cost before the next one
     segmenter: SegmenterConfig = field(default_factory=SegmenterConfig)
 
 
@@ -59,8 +59,9 @@ class Pipeline:
     """
 
     def __init__(self, asr, translator, config: PipelineConfig, on_caption: CaptionCb,
-                 vad=None, clock: Callable[[], float] = time.perf_counter):
+                 vad=None, clock: Callable[[], float] = time.perf_counter, partial_asr=None):
         self.asr = asr
+        self.partial_asr = partial_asr  # a small quick model for in-progress words (finals use ``asr``)
         self.translator = translator
         self.cfg = config
         self.on_caption = on_caption
@@ -197,19 +198,22 @@ class Pipeline:
         # Beam search hears words more accurately but costs time; only use it where the PC is quick.
         return 5 if self._greedy_time is not None and self._greedy_time < self.QUICK_ASR else 1
 
-    def _transcribe(self, audio, language, task, prompt, beam):
-        if beam <= 1:
-            t0 = self.clock()
-            tr = self.asr.transcribe(audio, language=language, task=task, prompt=prompt)
-            dt = self.clock() - t0
-            self._greedy_time = dt if self._greedy_time is None else 0.7 * self._greedy_time + 0.3 * dt
-            return tr
+    def _transcribe(self, audio, language, task, prompt, beam, asr=None):
+        asr = asr or self.asr
+        t0 = self.clock()
         if beam > 1:
             try:
-                return self.asr.transcribe(audio, language=language, task=task, prompt=prompt, beam_size=beam)
+                tr = asr.transcribe(audio, language=language, task=task, prompt=prompt, beam_size=beam)
+                if self.clock() - t0 > 2 * self.QUICK_ASR + 0.2:
+                    self._greedy_time = self.QUICK_ASR + 0.1   # the PC got busy: back to plain passes
+                return tr
             except TypeError:   # a speech engine without beam search
                 pass
-        return self.asr.transcribe(audio, language=language, task=task, prompt=prompt)
+        tr = asr.transcribe(audio, language=language, task=task, prompt=prompt)
+        if asr is self.asr:
+            dt = self.clock() - t0
+            self._greedy_time = dt if self._greedy_time is None else 0.7 * self._greedy_time + 0.3 * dt
+        return tr
 
     def _handle(self, ev: SegmentEvent, backlog: int):
         if len(ev.audio) < 16000 * 0.3:
@@ -225,10 +229,11 @@ class Pipeline:
                       and (lang is None or lang in L.DIRECT_ENGLISH_OK))
         t0 = self.clock()
         beam = self._final_beam() if ev.kind == "final" else 1
+        asr = self.partial_asr if (ev.kind == "partial" and self.partial_asr is not None) else self.asr
         tr: Transcript = self._transcribe(ev.audio, language=lang,
                                           task="translate" if use_direct else "transcribe",
                                           prompt=self._prev_text[-200:] if ev.kind == "final" else None,
-                                          beam=beam)
+                                          beam=beam, asr=asr)
         t1 = self.clock()
         if self.cfg.source_lang == L.AUTO and ev.kind == "final" and not self.cfg.pair:
             self.lang_lock.observe(tr.language, tr.language_prob, seconds if lang is None else 0.0)
@@ -241,7 +246,7 @@ class Pipeline:
         src_nllb = L.whisper_to_nllb(src_lang)
         if use_direct and lang is None and src_lang not in L.DIRECT_ENGLISH_OK and src_nllb:
             # The speech model can't translate this language well: transcribe it and use NLLB.
-            tr = self._transcribe(ev.audio, language=src_lang, task="transcribe", prompt=None, beam=beam)
+            tr = self._transcribe(ev.audio, language=src_lang, task="transcribe", prompt=None, beam=beam, asr=asr)
             use_direct = False
         if use_direct:
             text = tr.text

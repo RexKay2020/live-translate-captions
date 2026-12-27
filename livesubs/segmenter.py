@@ -73,7 +73,7 @@ class EnergyVAD:
 class SegmenterConfig:
     threshold: float = 0.5          # speech probability to start speech
     neg_threshold: float = 0.35     # below this counts as silence
-    min_silence: float = 0.35       # pause (s) that ends an utterance
+    min_silence: float = 0.3        # pause (s) that ends an utterance
     max_segment: float = 7.5        # force a cut after this many seconds of speech
     # Long pieces are heard far more accurately (whole phrases, fewer cut words); the in-progress
     # captions keep the screen up to date meanwhile. Measured on real speech: heard-word errors
@@ -82,7 +82,7 @@ class SegmenterConfig:
     soft_silence: float = 0.2       # ...this long
     min_speech: float = 0.25        # ignore blips shorter than this
     pre_roll: float = 0.3           # audio kept from before speech starts
-    partial_every: float = 0.6      # seconds of new speech between partial updates (0 = off)
+    partial_every: float = 0.45     # seconds of new speech between partial updates (0 = off)
 
 
 @dataclass
@@ -191,7 +191,10 @@ class Segmenter:
         if dur >= cfg.max_segment:
             return [self._finalize(forced=True)]
 
-        if cfg.partial_every > 0 and self._since_partial >= self._frames(cfg.partial_every):
+        # No in-progress update once a pause has begun: the finished line is about to be made, and an
+        # update started now would only make it wait.
+        if cfg.partial_every > 0 and self._since_partial >= self._frames(cfg.partial_every) \
+                and self._silence_frames < 2:
             self._since_partial = 0
             return [SegmentEvent("partial", np.concatenate(self._speech), self._seg_id,
                                  self._seg_start, self.stream_time)]

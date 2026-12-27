@@ -38,6 +38,7 @@ jobs:
         run: |
           python -m livesubs --download-models --model small
           python -m livesubs --download-models --model base
+          python -m livesubs --download-models --model tiny
       - name: Cache test clips
         uses: actions/cache@v4
         with:
@@ -48,7 +49,7 @@ jobs:
       - name: Compare settings
         run: >
           python tests/e2e/tune.py --clips clips --results tune --runs "es:fr,ja:en+nllb,de:sw,es:en"
-          --configs "old=base|soft_after=2.5,max_segment=5,min_silence=0.4,partial_every=1.0,final_beam=1;new=base|;new_fast=base|min_silence=0.3,partial_every=0.45;new_fast_rest1=base|min_silence=0.3,partial_every=0.45,partial_rest=1.0"
+          --configs "old=base|soft_after=2.5,max_segment=5,min_silence=0.4,partial_every=1.0,final_beam=1,partial_rest=1.5;new=base|;new_tiny=base||tiny;new_tiny_fast=base|partial_every=0.3|tiny"
       - name: Results
         if: always()
         shell: bash

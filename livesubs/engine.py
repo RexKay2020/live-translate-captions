@@ -22,6 +22,8 @@ class Engine:
         self.on_status = on_status or (lambda s: None)
         self.asr = None
         self.translator = None
+        self.partial_asr = None
+        self._partial_key: tuple | None = None
         self._asr_key: tuple | None = None
         self._mt_key: tuple | None = None
         self.source: AudioSource | None = None
@@ -58,6 +60,19 @@ class Engine:
                 self.translator = _LazyTranslator(self, device)
         dev = getattr(self.asr, "device", None) or getattr(self.translator, "device", "cpu")
         self.on_status(f"Ready ({str(dev).upper()})")
+
+    def load_partial_model(self, name: str | None, device: str = "auto"):
+        """A small quick speech model for the in-progress words, so they show sooner (None = off)."""
+        from .asr import WhisperASR
+
+        if not name:
+            self.partial_asr = None
+            return
+        spec = ASR_MODELS[name]
+        if self._partial_key != (name, device):
+            path = ensure_model(spec, self.on_status)
+            self.partial_asr = WhisperASR(path, device=device)
+            self._partial_key = (name, device)
 
     def load_translator(self, device: str = "auto"):
         self.load_models(device=device, need_mt=True, need_asr=False)
@@ -96,7 +111,7 @@ class Engine:
                 _sp.submit(c)
 
             on_caption = speaking_cb
-        self.pipeline = Pipeline(self.asr, self.translator, cfg, on_caption)
+        self.pipeline = Pipeline(self.asr, self.translator, cfg, on_caption, partial_asr=self.partial_asr)
         self.source = make_source(source_kind, device_id=device_id or None, path=path, speed=speed)
         if self.player is not None and source_kind != "file":
             src, player = self.source, self.player

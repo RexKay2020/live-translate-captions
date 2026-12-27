@@ -17,9 +17,9 @@ and shows it in a caption bar that floats over your video, much like Windows Liv
 
 There are two downloads of the same app. Pick one:
 
-- **Small** (`LiveTranslateCaptions-Setup-1.0.4-Small.exe`): quick to download. The first time you open the app it downloads
+- **Small** (`LiveTranslateCaptions-Setup-1.0.5-Small.exe`): quick to download. The first time you open the app it downloads
   the speech and translation models once, with a progress bar, then works offline.
-- **Full** (`LiveTranslateCaptions-Setup-1.0.4-Full.exe`): the models are inside, so it works offline from the first start.
+- **Full** (`LiveTranslateCaptions-Setup-1.0.5-Full.exe`): the models are inside, so it works offline from the first start.
   Good for slow or paid internet at home, or for setting up several PCs from one download.
 
 1. Run the installer you picked. No admin rights are needed.
@@ -33,8 +33,8 @@ There is also a portable zip: unzip it anywhere and run `LiveTranslateCaptions.e
 Two downloads for each kind of Mac. Pick the one for your Mac's chip (Apple menu > About This Mac: *Chip* says
 "Apple M1/M2/M3/M4…" for **Apple silicon**, *Processor* says "Intel" for **Intel**):
 
-- **Small** (`LiveTranslateCaptions-1.0.4-Mac-AppleSilicon-Small.dmg` or `…-Intel-Small.dmg`): downloads the models once on first start, with a progress bar.
-- **Full** (`LiveTranslateCaptions-1.0.4-Mac-AppleSilicon-Full.dmg` or `…-Intel-Full.dmg`): the models are inside; works offline from the first start.
+- **Small** (`LiveTranslateCaptions-1.0.5-Mac-AppleSilicon-Small.dmg` or `…-Intel-Small.dmg`): downloads the models once on first start, with a progress bar.
+- **Full** (`LiveTranslateCaptions-1.0.5-Mac-AppleSilicon-Full.dmg` or `…-Intel-Full.dmg`): the models are inside; works offline from the first start.
 
 1. Open the `.dmg` and drag **Live Translate Captions** onto **Applications**.
 2. Open it from Applications. The app is free and not signed by Apple, so the first time macOS says it
@@ -62,7 +62,8 @@ Spoken Content > System voice > Manage Voices to add more). Logs are in `~/Libra
 The Full installer already contains the default speech model (*Base*) and the translation model, so the app works offline from the first start. The Small installer downloads those two models the first time it opens. Other speech models, and *Small* on a PC with an NVIDIA graphics card, are downloaded the first time you pick them.
 
 The caption bar:
-- Drag it anywhere; drag the small corner ◢ to resize.
+- Drag it anywhere. Drag its left or right edge to make it wider or narrower, or the corner ◢ to change its height.
+- **Bar width** in the main window stretches it up to the full width of the screen (or press **Full width**). It starts at 80% of the screen.
 - Tick **Let clicks pass through the caption bar** so you can click the video underneath. Untick it to move the bar again.
 - Change text size, background, number of lines, and whether the original words are shown, from the main window.
 
