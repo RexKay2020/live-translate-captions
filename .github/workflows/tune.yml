@@ -2,8 +2,6 @@ name: Tune caption settings
 
 # Compares accuracy and delay for several settings on the same real speech (no app build).
 on:
-  push:
-    branches: [sharper]
   workflow_dispatch:
 
 jobs:

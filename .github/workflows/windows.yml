@@ -2,7 +2,7 @@ name: Windows build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, sharper]
     paths-ignore:
       - "packaging/ltc_mac.spec"
       - "packaging/make_dmg.sh"
@@ -43,12 +43,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ltcdata\models
-          key: models-small-base-nllb600m-v1
+          key: models-small-base-tiny-nllb600m-v2
 
       - name: Download speech + translation models
         run: |
           python -m livesubs --download-models --model small
           python -m livesubs --download-models --model base
+          python -m livesubs --download-models --model tiny
 
       - name: Cache test clips
         uses: actions/cache@v4
@@ -169,7 +170,7 @@ jobs:
         run: |
           $dst = "dist\LiveTranslateCaptions\models"
           New-Item -ItemType Directory -Force $dst | Out-Null
-          foreach ($m in 'Systran--faster-whisper-base', 'JustFrederik--nllb-200-distilled-600M-ct2-int8') {
+          foreach ($m in 'Systran--faster-whisper-base', 'Systran--faster-whisper-tiny', 'JustFrederik--nllb-200-distilled-600M-ct2-int8') {
             robocopy "ltcdata\models\$m" "$dst\$m" /E /XD .cache /NFL /NDL /NJH /NJS
             if ($LASTEXITCODE -ge 8) { exit 1 }
             if (-not (Test-Path "$dst\$m\model.bin")) { Write-Error "missing $m"; exit 1 }
@@ -197,10 +198,11 @@ jobs:
           # brand-new user, no internet for models: must work from the bundled models alone
           $env:LTC_DATA_DIR = "$env:RUNNER_TEMP\installed-user"
           $env:HF_HUB_OFFLINE = "1"
-          & $app --file clips\scene_es.wav --target fr --speed 0 --out results\installed_es_to_fr.jsonl | Out-Null
+          & $app --file clips\scene_es.wav --target fr --speed 0 --partials --out results\installed_es_to_fr.jsonl | Out-Null
           Get-Content results\installed_es_to_fr.jsonl | Select-Object -Last 3
           $sum = Get-Content results\installed_es_to_fr.jsonl | Select-Object -Last 1 | ConvertFrom-Json
           if ($sum.captions -lt 5) { Write-Error "installed app made too few captions offline"; exit 1 }
+          if (-not $sum.quick_partials) { Write-Error "the quick in-progress model is missing from the full install"; exit 1 }
           Start-Process "$env:LOCALAPPDATA\Programs\LiveTranslateCaptions\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
 
       - name: Upload installer
@@ -235,4 +237,10 @@ jobs:
           if (Test-Path results\gui_screenshot.png) { $files += 'results\gui_screenshot.png' }
           if (Test-Path results\first_start_download.png) { $files += 'results\first_start_download.png' }
           if (Test-Path ltcdata\app.log) { Copy-Item ltcdata\app.log results\app.log; $files += 'results\app.log' }
-          gh release create $tag @files --title "Windows build ${{ github.run_number }}" --notes "Automatic test build from commit ${{ github.sha }}." --prerelease --target ${{ github.sha }}
+          if ("${{ github.ref }}" -eq "refs/heads/main") {
+            gh release create $tag @files --title "Windows build ${{ github.run_number }}" --notes "Automatic test build from commit ${{ github.sha }}." --prerelease --target ${{ github.sha }}
+          } else {
+            # work in progress on another branch: a draft only the repo's owner can see, nothing public
+            $files = $files | Where-Object { $_ -notlike '*portable.zip' }
+            gh release create "test-$tag" @files --draft --title "Windows test build ${{ github.run_number }} (${{ github.ref_name }})" --notes "Test build from ${{ github.ref_name }}, commit ${{ github.sha }}. Not published." --target ${{ github.sha }}
+          }

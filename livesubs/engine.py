@@ -61,6 +61,19 @@ class Engine:
         dev = getattr(self.asr, "device", None) or getattr(self.translator, "device", "cpu")
         self.on_status(f"Ready ({str(dev).upper()})")
 
+    def prepare_partials(self, asr_model: str, device: str, wanted: bool):
+        """Load the quick model for in-progress words when it helps (CPU only, beside Base or Small)."""
+        from .models import partial_model_for, resolve_asr_model
+
+        name = partial_model_for(resolve_asr_model(asr_model, device)) if wanted else None
+        if name and getattr(self.asr, "device", "cpu") != "cpu":
+            name = None   # a graphics card is quick enough on its own
+        try:
+            self.load_partial_model(name, device)
+        except Exception as e:   # no internet for the 75 MB model: carry on without it
+            log.warning("Quick in-progress model unavailable: %s", e)
+            self.partial_asr = None
+
     def load_partial_model(self, name: str | None, device: str = "auto"):
         """A small quick speech model for the in-progress words, so they show sooner (None = off)."""
         from .asr import WhisperASR

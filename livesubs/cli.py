@@ -78,8 +78,11 @@ def cmd_file(args, out: _Out) -> int:
     pair = _pair(args)
     direct = args.whisper_english and (tgt == "eng_Latn" or (pair is not None and "eng_Latn" in pair))
     eng.load_models(args.model, args.device, need_mt=not direct or pair is not None)
-    if args.partial_model and args.partials:
-        eng.load_partial_model(args.partial_model, args.device)
+    if args.partials:
+        if args.partial_model:
+            eng.load_partial_model(None if args.partial_model == "none" else args.partial_model, args.device)
+        else:
+            eng.prepare_partials(args.model, args.device, True)
     timeline: list = []
     speak = _speak_opts(args, timeline)
     if speak:
@@ -101,6 +104,7 @@ def cmd_file(args, out: _Out) -> int:
     summary = {"event": "summary", "captions": len(caps), "model_load_s": round(load_s, 2),
                "wall_s": round(wall, 2), "device": getattr(eng.asr, "device", "?"),
                "threads": getattr(eng.asr, "cpu_threads", None),
+               "quick_partials": eng.partial_asr is not None,
                "languages": sorted({c.source_lang for c in caps if c.source_lang}),
                "latency_median_s": round(lat[len(lat) // 2], 3) if lat else None,
                "latency_p90_s": round(lat[int(len(lat) * 0.9) - 1 if len(lat) > 1 else 0], 3) if lat else None,
@@ -348,7 +352,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device", default="auto", help="auto | cpu | cuda")
     p.add_argument("--speed", type=float, default=1.0, help="file playback speed (1 = real time, 0 = max)")
     p.add_argument("--partials", action="store_true", help="also print in-progress captions")
-    p.add_argument("--partial-model", default=None, help="(testing) quick model for in-progress words, e.g. tiny")
+    p.add_argument("--partial-model", default=None, help="quick model for in-progress words (default: tiny beside Base or Small on the CPU; none = off)")
     p.add_argument("--tune", help="(testing) timing/accuracy settings, e.g. soft_after=4,final_beam=5")
     p.add_argument("--whisper-english", action=argparse.BooleanOptionalAction, default=True,
                    help="English captions: let Whisper translate directly (default; --no-whisper-english "

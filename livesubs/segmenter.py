@@ -82,7 +82,7 @@ class SegmenterConfig:
     soft_silence: float = 0.2       # ...this long
     min_speech: float = 0.25        # ignore blips shorter than this
     pre_roll: float = 0.3           # audio kept from before speech starts
-    partial_every: float = 0.45     # seconds of new speech between partial updates (0 = off)
+    partial_every: float = 0.3      # seconds of new speech between partial updates (0 = off)
 
 
 @dataclass

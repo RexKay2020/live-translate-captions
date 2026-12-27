@@ -151,9 +151,23 @@ def ensure_model(spec: ModelSpec, progress: ProgressCb | None = None,
         return _download(spec, progress, fraction)
 
 
+QUICK_PARTIAL_MODEL = "tiny"   # writes the in-progress words quickly; the main model writes the finished line
+
+
+def partial_model_for(asr_model: str) -> str | None:
+    """The quick model for in-progress words, when it helps: only beside a bigger model on the CPU."""
+    return QUICK_PARTIAL_MODEL if asr_model in ("base", "small") else None
+
+
 def first_start_models(device: str = "auto") -> list[ModelSpec]:
-    """The models the app needs with its standard settings: the automatic speech model and NLLB."""
-    return [ASR_MODELS[resolve_asr_model("auto", device)], MT_MODELS["nllb-600m"]]
+    """The models the app needs with its standard settings: the automatic speech model, NLLB,
+    and on a computer without an NVIDIA graphics card the quick model for in-progress words."""
+    main = resolve_asr_model("auto", device)
+    specs = [ASR_MODELS[main], MT_MODELS["nllb-600m"]]
+    quick = partial_model_for(main) if main == "base" else None
+    if quick:
+        specs.append(ASR_MODELS[quick])
+    return specs
 
 
 def missing_models(device: str = "auto") -> list[ModelSpec]:

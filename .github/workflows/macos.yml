@@ -2,7 +2,7 @@ name: Mac build and test
 
 on:
   push:
-    branches: [main, mac]
+    branches: [main, mac, sharper]
     paths-ignore:
       - "packaging/installer.iss"
       - ".github/workflows/windows.yml"
@@ -59,11 +59,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ltcdata/models
-          key: mac-models-base-small-nllb600m-v1
+          key: mac-models-base-small-tiny-nllb600m-v2
 
       - name: Download speech + translation models
         run: |
           python -m livesubs --download-models --model base
+          python -m livesubs --download-models --model tiny
           if [ "${{ matrix.full }}" = "true" ]; then python -m livesubs --download-models --model small; fi
 
       - name: Cache test clips
@@ -227,7 +228,7 @@ jobs:
         run: |
           dst="$APP/Contents/Resources/models"
           mkdir -p "$dst"
-          for m in Systran--faster-whisper-base JustFrederik--nllb-200-distilled-600M-ct2-int8; do
+          for m in Systran--faster-whisper-base Systran--faster-whisper-tiny JustFrederik--nllb-200-distilled-600M-ct2-int8; do
             rsync -a --exclude .cache "ltcdata/models/$m/" "$dst/$m/"
             test -f "$dst/$m/model.bin"
           done
@@ -248,9 +249,9 @@ jobs:
           ls -la dist/*.dmg
           export LTC_DATA_DIR="$RUNNER_TEMP/installed-user"
           export HF_HUB_OFFLINE=1
-          "$inst/Live Translate Captions.app/Contents/MacOS/ltc-cli" --file clips/scene_es.wav --target fr --speed 0 --out results/installed_es_to_fr.jsonl > /dev/null
+          "$inst/Live Translate Captions.app/Contents/MacOS/ltc-cli" --file clips/scene_es.wav --target fr --speed 0 --partials --out results/installed_es_to_fr.jsonl > /dev/null
           tail -3 results/installed_es_to_fr.jsonl
-          python -c "import json; s=json.loads(open('results/installed_es_to_fr.jsonl').read().splitlines()[-1]); assert s['captions'] >= 5, s"
+          python -c "import json; s=json.loads(open('results/installed_es_to_fr.jsonl').read().splitlines()[-1]); assert s['captions'] >= 5 and s['quick_partials'], s"
           test ! -d "$LTC_DATA_DIR/models/Systran--faster-whisper-base" || { echo "models were downloaded instead of used from the app"; exit 1; }
 
       - name: Upload test results
@@ -273,5 +274,10 @@ jobs:
           for f in gui_screenshot gui_over_vlc first_start_download; do
             if [ -f results/$f.png ]; then cp results/$f.png "results/$f-${{ matrix.chip }}.png"; files+=("results/$f-${{ matrix.chip }}.png"); fi
           done
+          if [ "${{ github.ref }}" != "refs/heads/main" ] && [ "${{ github.ref }}" != "refs/heads/mac" ]; then
+            # work in progress on another branch: a draft only the repo's owner can see, nothing public
+            gh release create "test-$tag-${{ matrix.chip }}" "${files[@]}" --draft --title "Mac test build ${{ github.run_number }} ${{ matrix.chip }} (${{ github.ref_name }})" --notes "Test build from ${{ github.ref_name }}, commit ${{ github.sha }}. Not published." --target ${{ github.sha }}
+            exit 0
+          fi
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "Mac build ${{ github.run_number }}" --notes "Automatic Mac test build from commit ${{ github.sha }}." --prerelease --target ${{ github.sha }} || true
           gh release upload "$tag" "${files[@]}" --clobber

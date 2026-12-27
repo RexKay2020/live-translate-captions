@@ -23,6 +23,7 @@ class Settings:
     compute_device: str = "auto"       # auto | cpu | cuda
     show_original: bool = False
     show_partials: bool = True
+    quick_partials: bool = True        # a tiny extra model writes the in-progress words sooner
     lock_language: bool = True
     whisper_direct_english: bool = True   # English captions: Whisper translates (faster)
     font_size: int = 26

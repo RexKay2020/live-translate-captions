@@ -472,6 +472,9 @@ class App(tk.Tk):
                         variable=self.v_lock).grid(row=3, column=0, columnspan=3, sticky="w", padx=6)
         ttk.Checkbutton(adv, text="English captions: speech model translates by itself (faster)",
                         variable=self.v_direct).grid(row=4, column=0, columnspan=3, sticky="w", padx=6)
+        self.v_quick = tk.BooleanVar(value=self.s.quick_partials)
+        ttk.Checkbutton(adv, text="Quick model for the words in progress (sooner words, uses more CPU)",
+                        variable=self.v_quick).grid(row=5, column=0, columnspan=3, sticky="w", padx=6)
         adv.grid_remove()
 
         r += 1
@@ -855,6 +858,7 @@ class App(tk.Tk):
         s.device_id = self._devices[di - 1].id if di > 0 and di - 1 < len(self._devices) else ""
         s.show_original = self.v_orig.get()
         s.show_partials = self.v_partial.get()
+        s.quick_partials = self.v_quick.get()
         s.click_through = self.v_click.get()
         s.lock_language = self.v_lock.get()
         s.whisper_direct_english = self.v_direct.get()
@@ -907,6 +911,7 @@ class App(tk.Tk):
             try:
                 need_mt = not (s.whisper_direct_english and s.target_lang == "eng_Latn")
                 self.engine.load_models(s.asr_model, s.compute_device, need_mt=need_mt)
+                self.engine.prepare_partials(s.asr_model, s.compute_device, s.show_partials and s.quick_partials)
                 cfg = config_from_settings(s)
                 kind = "file" if file_path else s.audio_source
                 speak = None

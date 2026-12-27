@@ -59,4 +59,4 @@ def test_missing_models_lists_auto_speech_and_nllb(tmp_path, monkeypatch):
     monkeypatch.setenv("LTC_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LTC_MODELS_DIR", str(tmp_path / "none"))
     keys = [m.key for m in M.missing_models("cpu")]
-    assert keys == ["base", "nllb-600m"]
+    assert keys == ["base", "nllb-600m", "tiny"]
