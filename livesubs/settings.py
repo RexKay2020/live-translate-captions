@@ -33,7 +33,7 @@ class Settings:
     click_through: bool = False
     overlay_x: int = -1
     overlay_y: int = -1
-    overlay_w: int = 1000
+    overlay_w: int = 0                    # 0 = most of the screen's width
     overlay_h: int = 150
     speak_captions: bool = False          # read the captions aloud (voice-over)
     voice_engine: str = "auto"            # auto | offline | windows (= the computer's own voices)
@@ -43,7 +43,7 @@ class Settings:
     pair_b: str = "fra_Latn"              # conversation: person B's language
     speak_from: str = "auto"              # Speak text tab
     doc_target: str = "eng_Latn"          # Documents tab
-    settings_version: int = 2
+    settings_version: int = 3
 
     @staticmethod
     def path() -> str:
@@ -61,7 +61,9 @@ class Settings:
                 d = cls()
                 s.asr_model, s.compute_device = d.asr_model, d.compute_device
                 s.whisper_direct_english, s.show_partials = d.whisper_direct_english, d.show_partials
-                s.settings_version = d.settings_version
+            if raw.get("settings_version", 1) < 3 and s.overlay_w == 1000:
+                s.overlay_w = 0   # 1.0.5: the caption bar starts wide unless it was resized before
+            s.settings_version = cls.settings_version
             return s
         except FileNotFoundError:
             return cls()

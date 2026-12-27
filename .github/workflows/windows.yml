@@ -110,6 +110,8 @@ jobs:
         run: |
           $p = Start-Process -FilePath dist\LiveTranslateCaptions\LiveTranslateCaptions.exe -ArgumentList '--gui-smoketest','clips\scene_fr.wav','--target','en','--screenshot','results\gui_screenshot.png','--out','results\gui_result.json','--seconds','150' -PassThru -Wait
           Get-Content results\gui_result.json
+          python tests/e2e/check_bar_width.py results\gui_result.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           exit $p.ExitCode
 
       - name: Build the small installer (no models inside)
@@ -158,6 +160,7 @@ jobs:
           if (Test-Path results\FEATURES.md) { Add-Content -Encoding utf8 results\REPORT.md ("`n" + (Get-Content -Raw -Encoding utf8 results\FEATURES.md)) }
           if (Test-Path results\FEATURES_LIVE.md) { Add-Content -Encoding utf8 results\REPORT.md ("`nLive checks (these depend on the test PC's virtual sound card):`n`n| Feature | Check | Result |`n|---|---|---|`n" + (Get-Content -Raw -Encoding utf8 results\FEATURES_LIVE.md)) }
           if ("${{ steps.features.outcome }}" -ne "success") { Write-Host "New-feature checks failed"; $code = 1 }
+          if ("${{ steps.gui.outcome }}" -ne "success") { Write-Host "GUI check failed (caption bar or its width)"; $code = 1 }
           Get-Content -Encoding utf8 results\REPORT.md
           exit $code
 

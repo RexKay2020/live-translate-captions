@@ -202,3 +202,17 @@ def test_lazy_translator_loads_nllb_only_when_needed():
     assert lt.translate("こんにちは", "jpn_Jpan", "eng_Latn") == "[eng_Latn] こんにちは"
     lt.translate("x", "jpn_Jpan", "eng_Latn")
     assert Eng.loads == 1
+
+
+def test_careful_final_pass_only_on_a_quick_pc():
+    from livesubs.pipeline import Pipeline, PipelineConfig
+
+    p = Pipeline(asr=None, translator=None, config=PipelineConfig(), on_caption=lambda c: None,
+                 vad=__import__("livesubs.segmenter", fromlist=["x"]).EnergyVAD())
+    assert p._final_beam() == 1            # nothing measured yet: plain pass
+    p._greedy_time = 0.4
+    assert p._final_beam() == 5            # quick PC: beam search for finished lines
+    p._greedy_time = 1.2
+    assert p._final_beam() == 1            # slow PC: keep captions on time
+    p.cfg.final_beam = 3
+    assert p._final_beam() == 3            # an explicit choice wins

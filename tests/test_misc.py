@@ -38,3 +38,24 @@ def test_old_settings_get_the_new_fast_defaults():
     assert Settings.load().asr_model == "small"  # a choice made in 1.0.2 sticks
     a = __import__("livesubs.cli", fromlist=["x"]).build_parser().parse_args(["--no-whisper-english"])
     assert a.whisper_english is False
+
+
+def test_caption_bar_starts_wide_unless_resized():
+    import json
+
+    with open(Settings.path(), "w", encoding="utf-8") as f:
+        json.dump({"overlay_w": 1000, "settings_version": 2}, f)
+    assert Settings.load().overlay_w == 0          # old default width: now most of the screen
+    with open(Settings.path(), "w", encoding="utf-8") as f:
+        json.dump({"overlay_w": 1400, "settings_version": 2}, f)
+    assert Settings.load().overlay_w == 1400       # a width the person chose stays
+
+
+def test_model_threads_uses_real_cores(monkeypatch):
+    from livesubs import hw
+
+    monkeypatch.setenv("LTC_THREADS", "6")
+    assert hw.model_threads() == 6
+    monkeypatch.delenv("LTC_THREADS")
+    n = hw.model_threads()
+    assert 2 <= n <= hw.MAX_THREADS

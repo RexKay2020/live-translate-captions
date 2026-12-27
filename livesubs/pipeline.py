@@ -43,7 +43,8 @@ class PipelineConfig:
     whisper_direct_english: bool = True  # use Whisper's own translate task when target is English
     show_partials: bool = True
     pair: tuple[str, str] | None = None  # conversation: two NLLB codes, each side translated to the other
-    final_beam: int = 1                 # beam search width for finished lines (partials stay greedy)
+    final_beam: int = 0                 # beam width for finished lines; 0 = 5 when this PC is quick enough
+    partial_rest: float = 1.5           # wait this many times an update's cost before the next one
     segmenter: SegmenterConfig = field(default_factory=SegmenterConfig)
 
 
@@ -152,7 +153,7 @@ class Pipeline:
                 if partials and self.cfg.show_partials:
                     last_p = partials[-1]
                     # keep partial updates to about half of the worker's time so finals never queue up
-                    rested = self.clock() - self._last_partial_end >= 1.5 * self._partial_cost
+                    rested = self.clock() - self._last_partial_end >= self.cfg.partial_rest * self._partial_cost
                     if not any(f.seg_id >= last_p.seg_id for f in finals) and self._q.qsize() < 3 \
                             and not finals and rested:
                         todo.append(last_p)
@@ -187,7 +188,22 @@ class Pipeline:
             return heard, a
         return heard, b
 
+    QUICK_ASR = 0.7          # s: a plain (greedy) pass this quick leaves time for a careful final pass
+    _greedy_time = None      # running average of plain passes on this PC
+
+    def _final_beam(self) -> int:
+        if self.cfg.final_beam > 0:
+            return self.cfg.final_beam
+        # Beam search hears words more accurately but costs time; only use it where the PC is quick.
+        return 5 if self._greedy_time is not None and self._greedy_time < self.QUICK_ASR else 1
+
     def _transcribe(self, audio, language, task, prompt, beam):
+        if beam <= 1:
+            t0 = self.clock()
+            tr = self.asr.transcribe(audio, language=language, task=task, prompt=prompt)
+            dt = self.clock() - t0
+            self._greedy_time = dt if self._greedy_time is None else 0.7 * self._greedy_time + 0.3 * dt
+            return tr
         if beam > 1:
             try:
                 return self.asr.transcribe(audio, language=language, task=task, prompt=prompt, beam_size=beam)
@@ -208,7 +224,7 @@ class Pipeline:
         use_direct = (self.cfg.whisper_direct_english and tgt == "eng_Latn"
                       and (lang is None or lang in L.DIRECT_ENGLISH_OK))
         t0 = self.clock()
-        beam = self.cfg.final_beam if ev.kind == "final" else 1
+        beam = self._final_beam() if ev.kind == "final" else 1
         tr: Transcript = self._transcribe(ev.audio, language=lang,
                                           task="translate" if use_direct else "transcribe",
                                           prompt=self._prev_text[-200:] if ev.kind == "final" else None,

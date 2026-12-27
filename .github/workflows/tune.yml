@@ -48,7 +48,7 @@ jobs:
       - name: Compare settings
         run: >
           python tests/e2e/tune.py --clips clips --results tune --runs "es:fr,ja:en+nllb,de:sw,es:en"
-          --configs "now=base|final_beam=1;longer=base|soft_after=4,max_segment=8,min_silence=0.35,partial_every=0.6;longer_beam5=base|soft_after=4,max_segment=8,min_silence=0.35,partial_every=0.6,final_beam=5;mid_beam5=base|soft_after=3.2,max_segment=7,min_silence=0.35,partial_every=0.6,final_beam=5;small_longer=small|soft_after=4,max_segment=8,min_silence=0.35,partial_every=0.6"
+          --configs "old=base|soft_after=2.5,max_segment=5,min_silence=0.4,partial_every=1.0,final_beam=1;new=base|;new_fast=base|min_silence=0.3,partial_every=0.45;new_fast_rest1=base|min_silence=0.3,partial_every=0.45,partial_rest=1.0"
       - name: Results
         if: always()
         shell: bash

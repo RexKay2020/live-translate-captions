@@ -133,6 +133,7 @@ jobs:
           code=0
           "$GUI" --gui-smoketest clips/scene_fr.wav --target en --screenshot results/gui_screenshot.png --out results/gui_result.json --seconds 150 || code=$?
           cat results/gui_result.json
+          python tests/e2e/check_bar_width.py results/gui_result.json || code=1
           exit $code
 
       - name: GUI over a playing film (VLC plays, the caption bar floats on top)

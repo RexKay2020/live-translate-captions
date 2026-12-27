@@ -118,6 +118,9 @@ def set_click_through(win: tk.Toplevel, enabled: bool) -> bool:
 # --------------------------------------------------------------------------- caption bar
 class CaptionOverlay(tk.Toplevel):
     BG = "#101010"
+    DEFAULT_WIDTH = 0.8   # of the screen
+    MIN_W = 320
+    EDGE = 10             # px: grab the left or right edge to make the bar wider or narrower
 
     def __init__(self, master, settings: Settings):
         super().__init__(master)
@@ -128,7 +131,9 @@ class CaptionOverlay(tk.Toplevel):
         self.configure(bg=self.BG)
         self.apply_opacity()
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        w = min(self.s.overlay_w, sw - 40)
+        # 0 = not set yet: most of the screen's width, so long lines fit on one row
+        w = self.s.overlay_w if self.s.overlay_w > 0 else int(sw * self.DEFAULT_WIDTH)
+        w = max(self.MIN_W, min(w, sw))
         h = self.s.overlay_h
         x = self.s.overlay_x if self.s.overlay_x >= 0 else (sw - w) // 2
         y = self.s.overlay_y if self.s.overlay_y >= 0 else sh - h - 90
@@ -144,8 +149,16 @@ class CaptionOverlay(tk.Toplevel):
         self.text.pack(side="bottom", fill="x")
         self.orig = tk.Label(self.body, bg=self.BG, fg="#A8A8A8", justify="center", anchor="s",
                              font=self._font(small=True))
-        self.grip = tk.Label(self, text="◢", bg=self.BG, fg="#666666", cursor="size_nw_se" if IS_WIN else "bottom_right_corner")
+        # Both side edges stretch the bar sideways; the corner also changes its height.
+        side_cursor = "sb_h_double_arrow"
+        self.edge_l = tk.Frame(self, bg=self.BG, width=self.EDGE, cursor=side_cursor)
+        self.edge_l.place(x=0, y=0, relheight=1.0, width=self.EDGE)
+        self.edge_r = tk.Frame(self, bg=self.BG, width=self.EDGE, cursor=side_cursor)
+        self.edge_r.place(relx=1.0, y=0, relheight=1.0, width=self.EDGE, anchor="ne")
+        self.grip = tk.Label(self, text="◢", bg=self.BG, fg="#777777", font=(UI_FONT, _fs(12)),
+                             cursor="size_nw_se" if IS_WIN else "bottom_right_corner")
         self.grip.place(relx=1.0, rely=1.0, anchor="se")
+        self.on_resized = None   # the main window keeps its width slider in step
         self.lang_tag = tk.Label(self, text="", bg=self.BG, fg="#777777", font=(UI_FONT, _fs(9)))
         self.lang_tag.place(x=6, y=2)
 
@@ -157,9 +170,10 @@ class CaptionOverlay(tk.Toplevel):
             w_.bind("<ButtonPress-1>", self._start_move)
             w_.bind("<B1-Motion>", self._on_move)
             w_.bind("<ButtonRelease-1>", self._end_drag)
-        self.grip.bind("<ButtonPress-1>", self._start_resize)
-        self.grip.bind("<B1-Motion>", self._on_resize)
-        self.grip.bind("<ButtonRelease-1>", self._end_drag)
+        for w_, mode in ((self.grip, "corner"), (self.edge_r, "right"), (self.edge_l, "left")):
+            w_.bind("<ButtonPress-1>", lambda e, m=mode: self._start_resize(e, m))
+            w_.bind("<B1-Motion>", self._on_resize)
+            w_.bind("<ButtonRelease-1>", self._end_drag)
         self.bind("<Configure>", lambda e: self._rewrap())
         self.after(300, lambda: set_click_through(self, self.s.click_through))
         self._mac_floating = False
@@ -211,17 +225,39 @@ class CaptionOverlay(tk.Toplevel):
     def _on_move(self, e):
         self.geometry(f"+{e.x_root - self._dx}+{e.y_root - self._dy}")
 
-    def _start_resize(self, e):
+    def _start_resize(self, e, mode="corner"):
+        self._rmode = mode
         self._rw, self._rh, self._rx, self._ry = self.winfo_width(), self.winfo_height(), e.x_root, e.y_root
+        self._x0, self._y0 = self.winfo_x(), self.winfo_y()
 
     def _on_resize(self, e):
-        w = max(320, self._rw + e.x_root - self._rx)
-        h = max(70, self._rh + e.y_root - self._ry)
-        self.geometry(f"{w}x{h}")
+        dx, dy = e.x_root - self._rx, e.y_root - self._ry
+        sw = self.winfo_screenwidth()
+        if self._rmode == "left":
+            w = max(self.MIN_W, min(self._rw - dx, self._x0 + self._rw))
+            self.geometry(f"{w}x{self._rh}+{self._x0 + self._rw - w}+{self._y0}")
+            return
+        w = max(self.MIN_W, min(self._rw + dx, sw - self._x0))
+        h = self._rh if self._rmode == "right" else max(70, self._rh + dy)
+        self.geometry(f"{w}x{h}+{self._x0}+{self._y0}")
 
     def _end_drag(self, _e=None):
         self.s.overlay_x, self.s.overlay_y = self.winfo_x(), self.winfo_y()
         self.s.overlay_w, self.s.overlay_h = self.winfo_width(), self.winfo_height()
+        if self.on_resized:
+            self.on_resized(self.width_fraction())
+
+    def width_fraction(self) -> float:
+        return self.winfo_width() / max(1, self.winfo_screenwidth())
+
+    def set_width_fraction(self, f: float):
+        """Make the bar this share of the screen's width, keeping it centred where it is."""
+        sw = self.winfo_screenwidth()
+        w = max(self.MIN_W, min(sw, int(sw * f)))
+        centre = self.winfo_x() + self.winfo_width() // 2
+        x = min(max(0, centre - w // 2), sw - w)
+        self.geometry(f"{w}x{self.winfo_height()}+{x}+{self.winfo_y()}")
+        self.s.overlay_x, self.s.overlay_w = x, w
 
     # content
     def show_caption(self, cap: Caption):
@@ -318,6 +354,8 @@ class App(tk.Tk):
         self._mode = None   # "live" or "conv" while the engine runs
         self._build()
         self.overlay = CaptionOverlay(self, self.s)
+        self.overlay.on_resized = lambda f: self.v_width.set(round(f, 2))
+        self.after(400, lambda: self.v_width.set(round(self.overlay.width_fraction(), 2)))
         self.protocol("WM_DELETE_WINDOW", self._quit)
         if IS_MAC:
             try:   # the app menu's Quit (Cmd-Q) saves settings too
@@ -447,10 +485,17 @@ class App(tk.Tk):
         self.v_alpha = tk.DoubleVar(value=self.s.bg_opacity)
         ttk.Scale(sl, from_=0.3, to=1.0, variable=self.v_alpha, length=220,
                   command=lambda v: self._apply_style()).grid(row=1, column=1, padx=8)
-        ttk.Label(sl, text="Lines").grid(row=2, column=0, sticky="w")
+        ttk.Label(sl, text="Bar width").grid(row=2, column=0, sticky="w")
+        self.v_width = tk.DoubleVar(value=0.8)
+        ttk.Scale(sl, from_=0.3, to=1.0, variable=self.v_width, length=220,
+                  command=lambda v: self._apply_width()).grid(row=2, column=1, padx=8)
+        lines = ttk.Frame(sl)
+        lines.grid(row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        ttk.Label(lines, text="Lines").grid(row=0, column=0, sticky="w")
         self.v_lines = tk.IntVar(value=self.s.lines)
-        ttk.Spinbox(sl, from_=1, to=4, textvariable=self.v_lines, width=4,
-                    command=self._apply_style).grid(row=2, column=1, sticky="w", padx=8)
+        ttk.Spinbox(lines, from_=1, to=4, textvariable=self.v_lines, width=4,
+                    command=self._apply_style).grid(row=0, column=1, sticky="w", padx=(38, 12))
+        ttk.Button(lines, text="Full width", command=lambda: self._apply_width(1.0)).grid(row=0, column=2)
 
         r += 1
         btns = ttk.Frame(live)
@@ -825,6 +870,11 @@ class App(tk.Tk):
         self._collect()
         self.overlay.apply_style()
 
+    def _apply_width(self, value: float | None = None):
+        if value is not None:
+            self.v_width.set(value)
+        self.overlay.set_width_fraction(float(self.v_width.get()))
+
     def _apply_click(self):
         self._collect()
         set_click_through(self.overlay, self.s.click_through)
@@ -1063,6 +1113,28 @@ class App(tk.Tk):
         self.destroy()
 
     # ---------------------------------------------------------------- automated GUI check
+    def _check_bar_width(self):
+        """(testing) stretch the caption bar the way a person would: the slider, then the left edge."""
+        self._apply_width(0.6)
+        self.update()
+
+        class _E:
+            def __init__(self, x, y):
+                self.x_root, self.y_root = x, y
+
+        ov = self.overlay
+        ox, oy = ov.winfo_x(), ov.winfo_y()
+        ov._start_resize(_E(ox, oy), "left")
+        ov._on_resize(_E(ox - int(ov.winfo_screenwidth() * 0.3), oy))
+        ov._end_drag()
+        self.update()
+        self._width_check = {"after_slider_0.6_then_left_edge_drag": round(ov.width_fraction(), 3),
+                             "slider_follows": round(float(self.v_width.get()), 3)}
+        self._apply_width(0.95)
+        self.update()
+        self._width_check["after_slider_0.95"] = round(ov.width_fraction(), 3)
+        log.info("caption bar width check: %s", self._width_check)
+
     def _run_smoketest(self):
         st = self.smoketest
         assert st is not None
@@ -1075,6 +1147,7 @@ class App(tk.Tk):
             self.asr_box.current(self._asr_keys.index(self.s.asr_model))
         self.v_orig.set(True)
         self.overlay.apply_style()
+        self._check_bar_width()
         live = st["file"] == "system"   # caption the computer's own sound instead of a file
         if live:
             self.s.audio_source, self.s.device_id = "loopback", ""
@@ -1112,6 +1185,7 @@ class App(tk.Tk):
                                                 for c in self.transcript],
                                    "status": self.status.cget("text"),
                                    "first_start_download": self._dl_shown,
+                                   "caption_bar_width": getattr(self, "_width_check", None),
                                    "download_progress_max": round(self._dl_max, 3),
                                    "overlay_text": self.overlay.text.cget("text")}, f, ensure_ascii=False,
                                   indent=1)
