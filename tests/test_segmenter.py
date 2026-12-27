@@ -74,3 +74,16 @@ def test_short_breath_after_a_long_phrase_ends_the_caption():
     seg = Segmenter(vad=EnergyVAD(), config=SegmenterConfig(partial_every=0, max_segment=10))
     audio = np.concatenate([silence(0.5), tone(1), silence(0.25), tone(1), silence(1)])
     assert len([e for e in run(seg, audio) if e.kind == "final"]) == 1
+
+
+def test_forced_cut_lands_in_the_quiet_moment_not_mid_word():
+    # 2.6 s of speech, a 0.15 s dip (too short to end the line), then more speech: a 3 s limit
+    # should cut in the dip and carry the rest to the next piece, losing no audio.
+    seg = Segmenter(vad=EnergyVAD(), config=SegmenterConfig(max_segment=3, soft_after=0, partial_every=0))
+    audio = np.concatenate([silence(0.5), tone(2.6), silence(0.15), tone(2.0), silence(1)])
+    finals = [e for e in run(seg, audio) if e.kind == "final"]
+    assert finals[0].extra.get("forced")
+    first = len(finals[0].audio) / SR
+    assert 2.6 < first < 3.0, first                 # ends in the dip, before the hard limit
+    total = sum(len(f.audio) for f in finals) / SR
+    assert total > 4.6                              # the speech after the dip is all still there

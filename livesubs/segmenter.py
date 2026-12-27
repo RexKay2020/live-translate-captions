@@ -107,6 +107,7 @@ class Segmenter:
         self._frames_total = 0
         self._preroll: list[np.ndarray] = []
         self._speech: list[np.ndarray] = []
+        self._probs: list[float] = []      # speech probability of each frame in _speech
         self._in_speech = False
         self._silence_frames = 0
         self._speech_frames = 0
@@ -140,7 +141,7 @@ class Segmenter:
         if self._in_speech and self._speech_frames >= self._frames(self.cfg.min_speech):
             return [self._finalize()]
         self._in_speech = False
-        self._speech = []
+        self._speech, self._probs = [], []
         return []
 
     def _step(self, frame: np.ndarray, p: float) -> list[SegmentEvent] | None:
@@ -152,6 +153,7 @@ class Segmenter:
             if p >= cfg.threshold:
                 self._in_speech = True
                 self._speech = list(self._preroll)
+                self._probs = [0.0] * len(self._speech)
                 self._preroll = []
                 self._speech_frames = 1
                 self._silence_frames = 0
@@ -160,6 +162,7 @@ class Segmenter:
             return None
 
         self._speech.append(frame)
+        self._probs.append(p)
         if p < cfg.neg_threshold:
             self._silence_frames += 1
         else:
@@ -172,10 +175,10 @@ class Segmenter:
                 # trim most of the trailing silence, keep ~150 ms
                 keep = self._silence_frames - self._frames(0.15)
                 if keep > 0:
-                    self._speech = self._speech[:-keep]
+                    self._speech, self._probs = self._speech[:-keep], self._probs[:-keep]
                 return [self._finalize()]
             self._in_speech = False
-            self._speech = []
+            self._speech, self._probs = [], []
             return None
 
         dur = len(self._speech) * FRAME / SAMPLE_RATE
@@ -186,7 +189,7 @@ class Segmenter:
                 and self._speech_frames >= self._frames(cfg.min_speech)):
             keep = self._silence_frames - self._frames(0.1)
             if keep > 0:
-                self._speech = self._speech[:-keep]
+                self._speech, self._probs = self._speech[:-keep], self._probs[:-keep]
             return [self._finalize()]
         if dur >= cfg.max_segment:
             return [self._finalize(forced=True)]
@@ -201,18 +204,30 @@ class Segmenter:
         return None
 
     def _finalize(self, forced: bool = False) -> SegmentEvent:
+        carry: list[np.ndarray] = []
+        carry_p: list[float] = []
+        if forced and len(self._speech) > self._frames(2.0):
+            # Nobody paused for a while. Rather than cut mid-word at the limit, cut at the quietest
+            # moment of the last 1.5 s and start the next piece with the rest.
+            window = self._frames(1.5)
+            n = len(self._probs)
+            lo = max(1, n - window)
+            k = min(range(lo, n - 1), key=lambda i: self._probs[i] + self._probs[i + 1])
+            if self._probs[k] < 0.9:
+                carry, carry_p = self._speech[k + 1:], self._probs[k + 1:]
+                self._speech, self._probs = self._speech[:k + 1], self._probs[:k + 1]
         audio = np.concatenate(self._speech) if self._speech else np.zeros(0, np.float32)
-        ev = SegmentEvent("final", audio, self._seg_id, self._seg_start, self.stream_time,
-                          {"forced": forced})
+        end = self.stream_time - len(carry) * FRAME / SAMPLE_RATE
+        ev = SegmentEvent("final", audio, self._seg_id, self._seg_start, end, {"forced": forced})
         self._seg_id += 1
-        self._speech = []
+        self._speech, self._probs = carry, carry_p
         self._since_partial = 0
         if forced:
             # speech continues: start the next utterance straight away
             self._in_speech = True
-            self._speech_frames = 1
+            self._speech_frames = max(1, sum(1 for q in carry_p if q >= self.cfg.neg_threshold))
             self._silence_frames = 0
-            self._seg_start = self.stream_time
+            self._seg_start = end
         else:
             self._in_speech = False
             self._preroll = []
