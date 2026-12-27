@@ -62,12 +62,13 @@ def cmd_file(args, out: _Out) -> int:
     def on_cap(c):
         if c.kind == "final" and c.text:
             caps.append(c)
-            out.write({"event": "caption", "start": round(c.start, 2), "end": round(c.end, 2),
+            out.write({"event": "caption", "seg": c.seg_id, "start": round(c.start, 2), "end": round(c.end, 2),
                        "lang": c.source_lang, "to": c.target_lang, "source": c.source_text, "text": c.text,
                        "latency_s": round(c.latency, 3), "asr_s": round(c.asr_time, 3),
                        "mt_s": round(c.mt_time, 3)})
         elif c.kind == "partial" and args.partials:
-            out.write({"event": "partial", "text": c.text, "latency_s": round(c.latency, 3)})
+            out.write({"event": "partial", "seg": c.seg_id, "text": c.text, "end": round(c.end, 2),
+                       "latency_s": round(c.latency, 3), "asr_s": round(c.asr_time, 3)})
         elif c.kind == "error":
             out.write({"event": "error", "message": c.message})
 
@@ -86,6 +87,7 @@ def cmd_file(args, out: _Out) -> int:
     cfg = PipelineConfig(source_lang=L.resolve_source(args.source), target_lang=tgt,
                          whisper_direct_english=args.whisper_english, show_partials=args.partials and not pair,
                          pair=pair)
+    _apply_tuning(cfg, args.tune)
     t0 = time.perf_counter()
     src = eng.start(cfg, "file", path=args.file, speed=args.speed, speak=speak)
     src.finished.wait(timeout=24 * 3600)
@@ -96,12 +98,28 @@ def cmd_file(args, out: _Out) -> int:
     lat = sorted(c.latency for c in caps)
     summary = {"event": "summary", "captions": len(caps), "model_load_s": round(load_s, 2),
                "wall_s": round(wall, 2), "device": getattr(eng.asr, "device", "?"),
+               "threads": getattr(eng.asr, "cpu_threads", None),
                "languages": sorted({c.source_lang for c in caps if c.source_lang}),
                "latency_median_s": round(lat[len(lat) // 2], 3) if lat else None,
                "latency_p90_s": round(lat[int(len(lat) * 0.9) - 1 if len(lat) > 1 else 0], 3) if lat else None,
                "latency_max_s": round(lat[-1], 3) if lat else None}
     out.write(summary)
     return 0 if caps else 2
+
+
+def _apply_tuning(cfg, tune: str | None):
+    """(testing) --tune soft_after=4,max_segment=8,final_beam=5: try other timing and accuracy settings."""
+    if not tune:
+        return
+    for item in tune.split(","):
+        key, _, val = item.partition("=")
+        key = key.strip()
+        if hasattr(cfg.segmenter, key):
+            setattr(cfg.segmenter, key, float(val))
+        elif hasattr(cfg, key):
+            setattr(cfg, key, type(getattr(cfg, key))(float(val)))
+        else:
+            raise SystemExit(f"unknown --tune setting: {key}")
 
 
 def _speak_opts(args, timeline=None):
@@ -156,7 +174,7 @@ def cmd_listen(args, out: _Out) -> int:
     def on_cap(c):
         if c.kind == "final" and c.text:
             caps.append(c)
-            out.write({"event": "caption", "start": round(c.start, 2), "end": round(c.end, 2),
+            out.write({"event": "caption", "seg": c.seg_id, "start": round(c.start, 2), "end": round(c.end, 2),
                        "lang": c.source_lang, "to": c.target_lang, "source": c.source_text, "text": c.text,
                        "latency_s": round(c.latency, 3)})
         elif c.kind == "error":
@@ -328,6 +346,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device", default="auto", help="auto | cpu | cuda")
     p.add_argument("--speed", type=float, default=1.0, help="file playback speed (1 = real time, 0 = max)")
     p.add_argument("--partials", action="store_true", help="also print in-progress captions")
+    p.add_argument("--tune", help="(testing) timing/accuracy settings, e.g. soft_after=4,final_beam=5")
     p.add_argument("--whisper-english", action=argparse.BooleanOptionalAction, default=True,
                    help="English captions: let Whisper translate directly (default; --no-whisper-english "
                         "uses the translation model instead)")

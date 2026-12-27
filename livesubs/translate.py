@@ -39,7 +39,9 @@ class NLLBTranslator(Translator):
         dev, compute = pick_device(device)
         kwargs = dict(device=dev, compute_type=compute)
         if dev == "cpu":
-            kwargs["intra_threads"] = threads or max(1, min(4, os.cpu_count() or 2))
+            from .hw import model_threads
+
+            kwargs["intra_threads"] = threads or model_threads()
         try:
             self.model = ctranslate2.Translator(model_dir, **kwargs)
         except Exception as e:

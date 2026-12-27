@@ -85,6 +85,9 @@ class WhisperASR:
                  beam_size: int = 1):
         from faster_whisper import WhisperModel
 
+        from .hw import model_threads
+
+        cpu_threads = cpu_threads or model_threads()
         dev, compute = pick_device(device)
         try:
             self.model = WhisperModel(model_dir, device=dev, compute_type=compute, cpu_threads=cpu_threads)
@@ -98,6 +101,7 @@ class WhisperASR:
                 raise
         self.device = dev
         self.beam_size = beam_size
+        self.cpu_threads = cpu_threads
         self.multilingual = bool(getattr(self.model, "model", None) is None or self.model.model.is_multilingual)
 
     def detect_language(self, audio: np.ndarray) -> tuple[str, float]:
@@ -112,7 +116,7 @@ class WhisperASR:
         return best, float(p.get(best, 0.0))
 
     def transcribe(self, audio: np.ndarray, language: str | None = None, task: str = "transcribe",
-                   prompt: str | None = None) -> Transcript:
+                   prompt: str | None = None, beam_size: int | None = None) -> Transcript:
         # cap the output length to what this much speech can hold, so a stuck decoder can't run on
         max_tokens = int(len(audio) / 16000 * 12) + 20
         segments, info = self.model.transcribe(
@@ -120,7 +124,7 @@ class WhisperASR:
             max_new_tokens=min(max_tokens, 220),
             language=language,
             task=task,
-            beam_size=self.beam_size,
+            beam_size=beam_size or self.beam_size,
             best_of=1,
             temperature=[0.0, 0.4],
             condition_on_previous_text=False,

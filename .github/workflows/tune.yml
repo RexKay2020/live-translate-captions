@@ -1,0 +1,60 @@
+name: Tune caption settings
+
+# Compares accuracy and delay for several settings on the same real speech (no app build).
+on:
+  push:
+    branches: [sharper]
+  workflow_dispatch:
+
+jobs:
+  tune:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      LTC_DATA_DIR: ${{ github.workspace }}/ltcdata
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Unit tests
+        run: python -m pytest -q tests --ignore=tests/e2e
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: ltcdata/models
+          key: models-small-base-nllb600m-v1-${{ runner.os }}
+      - name: Download models
+        run: |
+          python -m livesubs --download-models --model small
+          python -m livesubs --download-models --model base
+      - name: Cache test clips
+        uses: actions/cache@v4
+        with:
+          path: clips
+          key: fleurs-clips-v3
+      - name: Fetch real foreign-language speech (FLEURS)
+        run: python tests/e2e/fetch_fleurs.py --out clips --langs es,fr,ja,de,en
+      - name: Compare settings
+        run: >
+          python tests/e2e/tune.py --clips clips --results tune --runs "es:fr,ja:en+nllb,de:sw,es:en"
+          --configs "now=base|final_beam=1;longer=base|soft_after=4,max_segment=8,min_silence=0.35,partial_every=0.6;longer_beam5=base|soft_after=4,max_segment=8,min_silence=0.35,partial_every=0.6,final_beam=5;mid_beam5=base|soft_after=3.2,max_segment=7,min_silence=0.35,partial_every=0.6,final_beam=5;small_longer=small|soft_after=4,max_segment=8,min_silence=0.35,partial_every=0.6"
+      - name: Results
+        if: always()
+        shell: bash
+        run: cat tune/TUNE.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tune-${{ runner.os }}
+          path: tune

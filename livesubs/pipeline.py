@@ -43,6 +43,7 @@ class PipelineConfig:
     whisper_direct_english: bool = True  # use Whisper's own translate task when target is English
     show_partials: bool = True
     pair: tuple[str, str] | None = None  # conversation: two NLLB codes, each side translated to the other
+    final_beam: int = 1                 # beam search width for finished lines (partials stay greedy)
     segmenter: SegmenterConfig = field(default_factory=SegmenterConfig)
 
 
@@ -186,6 +187,14 @@ class Pipeline:
             return heard, a
         return heard, b
 
+    def _transcribe(self, audio, language, task, prompt, beam):
+        if beam > 1:
+            try:
+                return self.asr.transcribe(audio, language=language, task=task, prompt=prompt, beam_size=beam)
+            except TypeError:   # a speech engine without beam search
+                pass
+        return self.asr.transcribe(audio, language=language, task=task, prompt=prompt)
+
     def _handle(self, ev: SegmentEvent, backlog: int):
         if len(ev.audio) < 16000 * 0.3:
             return
@@ -199,9 +208,11 @@ class Pipeline:
         use_direct = (self.cfg.whisper_direct_english and tgt == "eng_Latn"
                       and (lang is None or lang in L.DIRECT_ENGLISH_OK))
         t0 = self.clock()
-        tr: Transcript = self.asr.transcribe(ev.audio, language=lang,
-                                             task="translate" if use_direct else "transcribe",
-                                             prompt=self._prev_text[-200:] if ev.kind == "final" else None)
+        beam = self.cfg.final_beam if ev.kind == "final" else 1
+        tr: Transcript = self._transcribe(ev.audio, language=lang,
+                                          task="translate" if use_direct else "transcribe",
+                                          prompt=self._prev_text[-200:] if ev.kind == "final" else None,
+                                          beam=beam)
         t1 = self.clock()
         if self.cfg.source_lang == L.AUTO and ev.kind == "final" and not self.cfg.pair:
             self.lang_lock.observe(tr.language, tr.language_prob, seconds if lang is None else 0.0)
@@ -214,7 +225,7 @@ class Pipeline:
         src_nllb = L.whisper_to_nllb(src_lang)
         if use_direct and lang is None and src_lang not in L.DIRECT_ENGLISH_OK and src_nllb:
             # The speech model can't translate this language well: transcribe it and use NLLB.
-            tr = self.asr.transcribe(ev.audio, language=src_lang, task="transcribe", prompt=None)
+            tr = self._transcribe(ev.audio, language=src_lang, task="transcribe", prompt=None, beam=beam)
             use_direct = False
         if use_direct:
             text = tr.text
