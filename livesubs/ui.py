@@ -242,6 +242,7 @@ class CaptionOverlay(tk.Toplevel):
         self.geometry(f"{w}x{h}+{self._x0}+{self._y0}")
 
     def _end_drag(self, _e=None):
+        self.update_idletasks()
         self.s.overlay_x, self.s.overlay_y = self.winfo_x(), self.winfo_y()
         self.s.overlay_w, self.s.overlay_h = self.winfo_width(), self.winfo_height()
         if self.on_resized:
@@ -1130,10 +1131,10 @@ class App(tk.Tk):
         ov = self.overlay
         ox, oy = ov.winfo_x(), ov.winfo_y()
         ov._start_resize(_E(ox, oy), "left")
-        ov._on_resize(_E(ox - int(ov.winfo_screenwidth() * 0.3), oy))
+        ov._on_resize(_E(ox - int(ov.winfo_screenwidth() * 0.15), oy))
         ov._end_drag()
         self.update()
-        self._width_check = {"after_slider_0.6_then_left_edge_drag": round(ov.width_fraction(), 3),
+        self._width_check = {"after_slider_0.6_then_left_edge_drag_0.15": round(ov.width_fraction(), 3),
                              "slider_follows": round(float(self.v_width.get()), 3)}
         self._apply_width(0.95)
         self.update()

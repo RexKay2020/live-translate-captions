@@ -189,14 +189,31 @@ class Pipeline:
             return heard, a
         return heard, b
 
-    QUICK_ASR = 0.7          # s: a plain (greedy) pass this quick leaves time for a careful final pass
+    QUICK_ASR = 0.45         # s: a plain (greedy) pass this quick leaves time for a careful final pass
+    SLOW_ASR = 0.9           # s: a plain pass this slow means a slow PC: keep pieces short and plain
+    SLOW_CAPTION = 4.0       # s: a finished line this late also means the PC can't keep up
     _greedy_time = None      # running average of plain passes on this PC
+    _beam_too_slow = False   # a careful pass took too long once: plain passes from then on
+    slow_mode = False        # this PC is slow: shorter pieces, plain passes (decided while running)
 
     def _final_beam(self) -> int:
         if self.cfg.final_beam > 0:
             return self.cfg.final_beam
         # Beam search hears words more accurately but costs time; only use it where the PC is quick.
+        if self.slow_mode or self._beam_too_slow or self._q.qsize() > 1:
+            return 1
         return 5 if self._greedy_time is not None and self._greedy_time < self.QUICK_ASR else 1
+
+    def _check_speed(self, latency: float):
+        """Fall back to the quicker, shorter pieces on a PC that can't keep up with the longer ones."""
+        if self.slow_mode or self.cfg.final_beam > 0:
+            return
+        if latency > self.SLOW_CAPTION or (self._greedy_time or 0) > self.SLOW_ASR:
+            self.slow_mode = True
+            seg = self.segmenter.cfg
+            seg.soft_after, seg.max_segment = min(seg.soft_after, 2.5), min(seg.max_segment, 5.0)
+            log.info("This PC is busy or slow (caption %.1fs, speech pass %.2fs): shorter pieces from now on",
+                     latency, self._greedy_time or 0)
 
     def _transcribe(self, audio, language, task, prompt, beam, asr=None):
         asr = asr or self.asr
@@ -204,8 +221,8 @@ class Pipeline:
         if beam > 1:
             try:
                 tr = asr.transcribe(audio, language=language, task=task, prompt=prompt, beam_size=beam)
-                if self.clock() - t0 > 2 * self.QUICK_ASR + 0.2:
-                    self._greedy_time = self.QUICK_ASR + 0.1   # the PC got busy: back to plain passes
+                if self.clock() - t0 > 1.2:
+                    self._beam_too_slow = True   # the PC got busy: plain passes from now on
                 return tr
             except TypeError:   # a speech engine without beam search
                 pass
@@ -269,4 +286,5 @@ class Pipeline:
         if ev.kind == "final":
             self._prev_text = tr.text
             self.stats.append(cap)
+            self._check_speed(cap.latency)
         self.on_caption(cap)

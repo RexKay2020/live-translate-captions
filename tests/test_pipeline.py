@@ -210,9 +210,13 @@ def test_careful_final_pass_only_on_a_quick_pc():
     p = Pipeline(asr=None, translator=None, config=PipelineConfig(), on_caption=lambda c: None,
                  vad=__import__("livesubs.segmenter", fromlist=["x"]).EnergyVAD())
     assert p._final_beam() == 1            # nothing measured yet: plain pass
-    p._greedy_time = 0.4
+    p._greedy_time = 0.3
     assert p._final_beam() == 5            # quick PC: beam search for finished lines
-    p._greedy_time = 1.2
-    assert p._final_beam() == 1            # slow PC: keep captions on time
+    p._greedy_time = 0.6
+    assert p._final_beam() == 1            # middling PC: keep captions on time
+    p._greedy_time = 0.3
+    p._check_speed(5.0)                    # a line came 5 s late: this PC can't keep up
+    assert p.slow_mode and p._final_beam() == 1
+    assert p.segmenter.cfg.max_segment == 5.0 and p.segmenter.cfg.soft_after == 2.5
     p.cfg.final_beam = 3
     assert p._final_beam() == 3            # an explicit choice wins
